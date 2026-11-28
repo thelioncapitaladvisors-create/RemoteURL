@@ -78,6 +78,19 @@
     - Activation dynamically attaches `.table-row-label-active` to the cell, displaying the high-contrast floating popover bubble.
     - The active label automatically dismisses after a 4-second timeout, on tapping outside, or upon double-clicking/double-tapping the cell a second time.
 
+## Version 1.0: TradingView Pine Script Quote/Maxim Typography & Multi-Market Alert Architecture Mandate (Effective November 28, 2026)
+- **TRADINGVIEW PINE SCRIPT QUOTE & MAXIM TYPOGRAPHY HIERARCHY**:
+  - Across TradingView Pine Script sidebar and oscillator widgets:
+    - **Header Bold Weight**: Section titles `🎯 𝗔𝗩𝗢𝗜𝗗:` and `🎯 𝗙𝗢𝗟𝗟𝗢𝗪:` utilize Mathematical Sans-Serif Bold Unicode characters with an explicit 1-line blank space (`\n\n`) below each header.
+    - **Normal Font Weight For Items**: Individual psychological trap and discipline items (`⛔ Greed`, `⛔ Fear`, `⛔ Hope`, `⛔ Revenge`, `✅ Discipline`, `✅ Rules`) are rendered in standard, clean normal font weight (`text.format_none`), preventing visual bloat and double-bold canvas blur.
+    - **Trading Maxim Typography**: The trading maxim `"Trade What You SEE / And Not What You FEEL"` emphasizes key operative verbs (`SEE` and `FEEL`) in all-caps, rendered with native bold formatting (`text_formatting = text.format_bold`) without heavy Unicode doubling.
+    - **Vertical Elevation & Subpane Clearance**: Rules table (`_quote`) is anchored at `Middle-Left` (`position.middle_left`) and Maxim table (`_quote1`) is anchored at `Bottom-Left` (`position.bottom_left`). Elimination of empty padding rows (0, 1, 2) maintains compact vertical height ($\le 115\text{ px}$), ensuring zero clipping against indicator headers or subpane boundaries.
+- **MULTI-MARKET SCANNER & ALERT AUTHORITY DELEGATION**:
+  - **Main Indicator Execution Authority**: The Main Indicator (`VM Boss Indicator` / `TLCS_Live_Pivot_Alerts.pine`) remains the exclusive single source of truth for all quantitative trade qualifications (Option B initial Stop Loss, Divergence confirmation midpoint touch, Camarilla $H_4/L_4$ wick gating, Daily CPR Value Area filters) and structured JSON webhook payloads ingested by the Next.js app and BlackBox execution pipeline.
+  - **Oscillator Multi-Market Surveillance**: The Oscillator (`VM Boss Oscillator`) operates as a visual multi-market screener across universe targets (`u1` to `u6`: GIFT Nifty, Bank Nifty, Crude, NatGas, Gold, Silver).
+  - **Permanent Signal Link Persistence**: The intraday fire signal export link (`fireSignalInput`) is locked into the chart instance via TradingView's native **"Defaults → Save as default"** and saved into the **Indicator Template (`VM Boss Setup`)**, ensuring 100% mathematical fidelity to the Main Indicator's 7 qualification layers without requiring manual re-selection.
+  - **Standardized Alert Naming Convention**: Alert names in TradingView are standardized as `VM Boss: {{ticker}} ({{interval}})`, dynamically resolving clean, legible ticker labels across desktop alert lists and mobile push notifications.
+
 ## Version 1.0: Canonical Database Purge & Fresh Forward Baseline Mandate (Effective November 27, 2026)
 - **CANONICAL DATABASE PURGE & COMPLETE STATE RESET**:
   - Across Supabase database tables (`signals`, `shadow_signals`, `weekly_performance_logs`):
