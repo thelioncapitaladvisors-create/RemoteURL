@@ -275,6 +275,7 @@ class TradeManager:
 
     def update(self, trade: Trade, bar: OHLC, bar_index: int,
                med_ema: Optional[float] = None,
+               long_ema: Optional[float] = None,
                bull_regular_div: bool = False,
                bear_regular_div: bool = False,
                bull_hidden_div: bool = False,
@@ -284,13 +285,14 @@ class TradeManager:
         """
         Update a trade's state with a new bar.
         
-        Port of evaluateTradeProgress() (lines 2516-2700).
+        Port of evaluateTradeProgress() (lines 2516-2700 / 3153-3300).
         
         Args:
             trade: Trade to update
             bar: Current OHLC bar
             bar_index: Current bar index
             med_ema: Medium EMA value (32-period on Typical Price)
+            long_ema: Long EMA value (55-period fLongEMA on Typical Price)
             bull_regular_div: Regular bullish divergence on current bar
             bear_regular_div: Regular bearish divergence on current bar
             bull_hidden_div: Hidden bullish divergence on current bar
@@ -302,6 +304,7 @@ class TradeManager:
             return
 
         is_long = trade.is_long
+        is_div_trade = ("DIVERGENCE" in trade.name.upper()) or ("DIV" in trade.name.upper())
 
         # ═══════════════════════════════════════════════════════
         # 1. LIMIT FILL DETECTION (lines 2523-2528)
@@ -338,16 +341,36 @@ class TradeManager:
         just_hit_tp = False
 
         # ═══════════════════════════════════════════════════════
-        # 3. TP EVALUATIONS (lines 2538-2585)
+        # 3. TP EVALUATIONS (lines 3188-3295)
         # ═══════════════════════════════════════════════════════
 
-        # TP1 (lines 2539-2549)
+        # TP1
         if not trade.tp1_triggered:
             tp1_hit = (bar.high >= trade.tp1 if is_long
                        else bar.low <= trade.tp1)
             if tp1_hit:
                 trade.tp1_triggered = True
                 just_hit_tp = True
+                if is_div_trade:
+                    trade.position_remaining = max(0.0, trade.position_remaining - 25.0)
+                    # Divergence: At TP1 hit, SL stays as it is (risk preserved until price reaches between TP1 and TP2)
+                else:
+                    # Core Trend Stretch Runner: Check if long_ema (55 EMA) is positioned safely to trail beyond entry
+                    can_trail_ema = (long_ema is not None and long_ema > trade.entry_price and long_ema < bar.close) if is_long else (long_ema is not None and long_ema < trade.entry_price and long_ema > bar.close)
+                    if can_trail_ema:
+                        # Book 50% profit + Move SL to Breakeven
+                        trade.position_remaining = max(0.0, trade.position_remaining - 50.0)
+                        if self.config.break_even_enabled:
+                            trade.breakeven_level = trade.entry_price
+                            if is_long and trade.current_sl < trade.breakeven_level:
+                                trade.current_sl = trade.breakeven_level
+                                trade.trailing_sl_activated = True
+                            elif not is_long and trade.current_sl > trade.breakeven_level:
+                                trade.current_sl = trade.breakeven_level
+                                trade.trailing_sl_activated = True
+                    else:
+                        # Fallback: Rely on Rigid Step Lock temporarily instead of Book 50% + Move SL to BE
+                        pass
 
         # ── Midpoint TP1-TP2 Breakeven: Move SL to Entry at 50% between TP1 and TP2 ──
         if not trade.tp2_triggered and self.config.break_even_enabled:
@@ -362,39 +385,64 @@ class TradeManager:
                     trade.current_sl = trade.breakeven_level
                     trade.trailing_sl_activated = True
 
-        # TP2 (lines 2551-2561)
+        # ── Core Trend Dynamic long_ema (55 EMA) Trailing Ratchet Between TP1 & TP2 ──
+        if not is_div_trade and trade.tp1_triggered and not trade.tp2_triggered and long_ema is not None:
+            if is_long:
+                if long_ema > trade.current_sl and long_ema < bar.close:
+                    trade.current_sl = round(long_ema, 2)
+                    trade.trailing_sl_activated = True
+                    trade.trailing_sl_level = trade.current_sl
+            else:
+                if long_ema < trade.current_sl and long_ema > bar.close:
+                    trade.current_sl = round(long_ema, 2)
+                    trade.trailing_sl_activated = True
+                    trade.trailing_sl_level = trade.current_sl
+
+        # TP2
         if not trade.tp2_triggered and trade.tp1_triggered:
             tp2_hit = (bar.high >= trade.tp2 if is_long
                        else bar.low <= trade.tp2)
             if tp2_hit:
                 trade.tp2_triggered = True
                 just_hit_tp = True
+                if is_div_trade:
+                    trade.position_remaining = max(0.0, trade.position_remaining - 25.0)
+                else:
+                    # If 50% scale-out was deferred by Rigid Step Lock fallback, bank it now at TP2
+                    if trade.position_remaining > 50.0:
+                        trade.position_remaining = max(0.0, trade.position_remaining - 50.0)
                 if self.config.break_even_enabled:
                     trade.breakeven_level = trade.tp1
                     if is_long:
                         if trade.current_sl < trade.breakeven_level:
                             trade.current_sl = trade.breakeven_level
+                            trade.trailing_sl_activated = True
                     else:
                         if trade.current_sl > trade.breakeven_level:
                             trade.current_sl = trade.breakeven_level
+                            trade.trailing_sl_activated = True
 
-        # TP3 (lines 2563-2573)
+        # TP3
         if not trade.tp3_triggered and trade.tp2_triggered:
             tp3_hit = (bar.high >= trade.tp3 if is_long
                        else bar.low <= trade.tp3)
             if tp3_hit:
                 trade.tp3_triggered = True
                 just_hit_tp = True
+                if is_div_trade:
+                    trade.position_remaining = max(0.0, trade.position_remaining - 25.0)
                 if self.config.break_even_enabled:
                     trade.breakeven_level = trade.tp2
                     if is_long:
                         if trade.current_sl < trade.breakeven_level:
                             trade.current_sl = trade.breakeven_level
+                            trade.trailing_sl_activated = True
                     else:
                         if trade.current_sl > trade.breakeven_level:
                             trade.current_sl = trade.breakeven_level
+                            trade.trailing_sl_activated = True
 
-        # TP4 (lines 2575-2585)
+        # TP4
         if not trade.tp4_triggered and trade.tp3_triggered:
             tp4_hit = (bar.high >= trade.tp4 if is_long
                        else bar.low <= trade.tp4)
@@ -406,9 +454,24 @@ class TradeManager:
                     if is_long:
                         if trade.current_sl < trade.breakeven_level:
                             trade.current_sl = trade.breakeven_level
+                            trade.trailing_sl_activated = True
                     else:
                         if trade.current_sl > trade.breakeven_level:
                             trade.current_sl = trade.breakeven_level
+                            trade.trailing_sl_activated = True
+                if not is_div_trade:
+                    # Core Trend: Full exit at TP4 (+7.0R)
+                    trade.position_remaining = 0.0
+                    trade.is_closed = True
+                    trade.exit_price = trade.tp4
+                    trade.exit_bar_index = bar_index
+                    trade.exit_timestamp = bar.timestamp
+                    trade.exact_pct = trade.compute_exact_pct()
+                    trade.exit_level = "TP4"
+                    trade.status = TradeStatus.CLOSED_TP4
+                    return
+                else:
+                    trade.position_remaining = max(0.0, trade.position_remaining - 25.0)
 
         # ═══════════════════════════════════════════════════════
         # 4. STANDARD TRAILING STOP (lines 2587-2601)

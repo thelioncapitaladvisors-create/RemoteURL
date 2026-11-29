@@ -84,10 +84,16 @@ class StrategyConfig:
     atr_length: int = 14
     sl_atr_mult: float = 1.00      # Pure Fixed 1.0 ATR Initial SL = 1.00 * ATR from entry
     div_sl_atr_mult: float = 1.00  # Divergence SL = 1.00 * ATR from entry
-    tp1_atr_mult: float = 2.0      # TP1 = 2.0 * ATR from entry
-    tp2_atr_mult: float = 3.5      # TP2 = 3.5 * ATR from entry
-    tp3_atr_mult: float = 5.0      # TP3 = 5.0 * ATR from entry
-    tp4_atr_mult: float = 7.0      # TP4 = 7.0 * ATR from entry
+    # Core Trend Pathway 1 (2.00 : 1 Initial R:R)
+    tp1_atr_mult: float = 2.0      # Core Trend TP1 = 2.0 * ATR from entry
+    tp2_atr_mult: float = 3.5      # Core Trend TP2 = 3.5 * ATR from entry
+    tp3_atr_mult: float = 5.0      # Core Trend TP3 = 5.0 * ATR from entry
+    tp4_atr_mult: float = 7.0      # Core Trend TP4 = 7.0 * ATR from entry
+    # Divergence Take Profit Multipliers (Synchronized to 2.0, 3.5, 5.0, 7.0 ATR)
+    div_tp1_atr_mult: float = 2.0  # Div TP1 = 2.0 * ATR from entry
+    div_tp2_atr_mult: float = 3.5  # Div TP2 = 3.5 * ATR from entry
+    div_tp3_atr_mult: float = 5.0  # Div TP3 = 5.0 * ATR from entry
+    div_tp4_atr_mult: float = 7.0  # Div TP4 = 7.0 * ATR from entry
 
     # EMA Periods for trend/zone detection
     short_ema_period: int = 13      # fShort_EMA (lines 2399, 2414)
@@ -887,10 +893,10 @@ class StrategyEngine:
             - Core Trend Signals (Missile, Scalp, Lightning, Ext Rev): Option B (Structural Candle Extreme):
                 Long:  Low_signal - 0.50 * ATR
                 Short: High_signal + 0.50 * ATR
-            - TP1 = entry ± tp1AtrMultInput * atrValue    (2.5)
-            - TP2 = entry ± tp2AtrMultInput * atrValue    (4.0)
-            - TP3 = entry ± tp3AtrMultInput * atrValue    (6.5)
-            - TP4 = entry ± tp4AtrMultInput * atrValue    (8.0)
+            - TP1 = entry ± tp1AtrMultInput * atrValue    (1.25)
+            - TP2 = entry ± tp2AtrMultInput * atrValue    (2.5)
+            - TP3 = entry ± tp3AtrMultInput * atrValue    (4.0)
+            - TP4 = entry ± tp4AtrMultInput * atrValue    (6.0)
         """
         cfg = self.config
         direction = "LONG" if is_long else "SHORT"
@@ -901,17 +907,17 @@ class StrategyEngine:
             if is_long:
                 ref_low = bar_low if bar_low > 0 else entry_price
                 sl = round(ref_low - sl_dist, 2)
-                tp1 = round(entry_price + cfg.tp1_atr_mult * atr_val, 2)
-                tp2 = round(entry_price + cfg.tp2_atr_mult * atr_val, 2)
-                tp3 = round(entry_price + cfg.tp3_atr_mult * atr_val, 2)
-                tp4 = round(entry_price + cfg.tp4_atr_mult * atr_val, 2)
+                tp1 = round(entry_price + cfg.div_tp1_atr_mult * atr_val, 2)
+                tp2 = round(entry_price + cfg.div_tp2_atr_mult * atr_val, 2)
+                tp3 = round(entry_price + cfg.div_tp3_atr_mult * atr_val, 2)
+                tp4 = round(entry_price + cfg.div_tp4_atr_mult * atr_val, 2)
             else:
                 ref_high = bar_high if bar_high > 0 else entry_price
                 sl = round(ref_high + sl_dist, 2)
-                tp1 = round(entry_price - cfg.tp1_atr_mult * atr_val, 2)
-                tp2 = round(entry_price - cfg.tp2_atr_mult * atr_val, 2)
-                tp3 = round(entry_price - cfg.tp3_atr_mult * atr_val, 2)
-                tp4 = round(entry_price - cfg.tp4_atr_mult * atr_val, 2)
+                tp1 = round(entry_price - cfg.div_tp1_atr_mult * atr_val, 2)
+                tp2 = round(entry_price - cfg.div_tp2_atr_mult * atr_val, 2)
+                tp3 = round(entry_price - cfg.div_tp3_atr_mult * atr_val, 2)
+                tp4 = round(entry_price - cfg.div_tp4_atr_mult * atr_val, 2)
         elif is_long:
             # Option 2: Pure Fixed 1.0 ATR Initial SL (Entry - 1.00 * ATR)
             sl  = round(entry_price - cfg.sl_atr_mult * atr_val, 2)

@@ -1513,7 +1513,7 @@ class TestV7IndicatorParity(unittest.TestCase):
         self.assertEqual(sig.stop_loss, expected_sl)
 
     def test_core_trend_signals_initial_sl_bar_extreme(self):
-        """Verify Option B (Structural Candle Extreme SL): Low_signal - 0.50 * ATR (Long) / High_signal + 0.50 * ATR (Short)."""
+        """Verify Option 2 (Pure Fixed 1.0 ATR Initial SL): Entry - 1.00 * ATR (Long) / Entry + 1.00 * ATR (Short)."""
         engine = StrategyEngine()
         b_long = OHLC(open=99.0, high=105.0, low=96.0, close=104.0)
         ctx_long = MarketContext(
@@ -1529,8 +1529,10 @@ class TestV7IndicatorParity(unittest.TestCase):
         )
         sigs_long = engine.evaluate(ctx_long)
         long_ext_rev = [s for s in sigs_long if s.name == "LONG EXTREME REVERSAL"][0]
-        # Option B: low (96.0) - 0.50 * atr (3.0) = 96.0 - 1.50 = 94.50
-        self.assertEqual(long_ext_rev.stop_loss, 94.50)
+        # Option 2: entry (100.50) - 1.00 * atr (3.0) = 100.50 - 3.0 = 97.50
+        self.assertEqual(long_ext_rev.stop_loss, 97.50)
+        # Pathway 1: entry (100.50) + 2.00 * atr (3.0) = 100.50 + 6.00 = 106.50 (2.00:1 Initial R:R)
+        self.assertEqual(long_ext_rev.tp1, 106.50)
 
         engine_short = StrategyEngine()
         b_short = OHLC(open=104.0, high=107.0, low=98.0, close=99.0)
@@ -1547,8 +1549,29 @@ class TestV7IndicatorParity(unittest.TestCase):
         )
         sigs_short = engine_short.evaluate(ctx_short)
         short_ext_rev = [s for s in sigs_short if s.name == "SHORT EXTREME REVERSAL"][0]
-        # Option B: high (107.0) + 0.50 * atr (4.0) = 107.0 + 2.0 = 109.00
-        self.assertEqual(short_ext_rev.stop_loss, 109.00)
+        # Option 2: entry (102.50) + 1.00 * atr (4.0) = 102.50 + 4.0 = 106.50
+        self.assertEqual(short_ext_rev.stop_loss, 106.50)
+        # Pathway 1: entry (102.50) - 2.00 * atr (4.0) = 102.50 - 8.0 = 94.50 (2.00:1 Initial R:R)
+        self.assertEqual(short_ext_rev.tp1, 94.50)
+
+    def test_core_trend_pathway1_initial_rr_200(self):
+        """Verifies Pathway 1: Core Trend TP1 = 2.00 * ATR, SL = 1.00 * ATR (2.00 : 1 Initial R:R)."""
+        engine = StrategyEngine()
+        self.assertEqual(engine.config.sl_atr_mult, 1.00)
+        self.assertEqual(engine.config.tp1_atr_mult, 2.00)
+        self.assertEqual(engine.config.tp2_atr_mult, 3.50)
+        self.assertEqual(engine.config.tp3_atr_mult, 5.00)
+        self.assertEqual(engine.config.tp4_atr_mult, 7.00)
+
+        # Mathematical ratio check for Core Trend
+        rr_initial = engine.config.tp1_atr_mult / engine.config.sl_atr_mult
+        self.assertEqual(rr_initial, 2.00)
+
+        # Divergence synchronized to Core Trend (2.0, 3.5, 5.0, 7.0)
+        self.assertEqual(engine.config.div_tp1_atr_mult, 2.00)
+        self.assertEqual(engine.config.div_tp2_atr_mult, 3.50)
+        self.assertEqual(engine.config.div_tp3_atr_mult, 5.00)
+        self.assertEqual(engine.config.div_tp4_atr_mult, 7.00)
 
     def test_divergence_touch_entry_and_limit_execution(self):
         """Verify divergence signals generate ACTIVE LIMIT and fill only when future bar touches entry."""
@@ -1577,6 +1600,11 @@ class TestV7IndicatorParity(unittest.TestCase):
         div_sig = [s for s in sigs if s.name == "LONG DIVERGENCE"][0]
         # Confirmation midpoint entry = (106 + 100) / 2 = 103.0
         self.assertEqual(div_sig.entry_price, 103.0)
+        # Divergence TP levels matching Core Trend multiples (2.0, 3.5, 5.0, 7.0 ATR)
+        self.assertEqual(div_sig.tp1, 103.0 + 2.0 * 5.0)  # 113.0
+        self.assertEqual(div_sig.tp2, 103.0 + 3.5 * 5.0)  # 120.5
+        self.assertEqual(div_sig.tp3, 103.0 + 5.0 * 5.0)  # 128.0
+        self.assertEqual(div_sig.tp4, 103.0 + 7.0 * 5.0)  # 138.0
 
         # TradeManager creates trade in ACTIVE_LIMIT status (has_hit_entry = False)
         trade = manager.create_trade(div_sig, "NIFTY")

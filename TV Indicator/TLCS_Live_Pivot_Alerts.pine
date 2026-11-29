@@ -2940,10 +2940,14 @@ firstTradeInput                     = oneYearAgo
 int   atrLengthInput   = input.int(title = 'ATR Length',     defval = 14,  group = 'STOP_LOSS')
 float slAtrMultInput   = input.float(title = 'SL ATR Mult',  defval = 1.0, step = 0.1, group = 'STOP_LOSS')
 float divSlAtrMultInput = input.float(title = 'Divergence SL ATR Mult', defval = 1.0, step = 0.1, group = 'STOP_LOSS')
-float tp1AtrMultInput  = input.float(title = 'TP1 ATR Mult', defval = 2.0, step = 0.1, group = 'TAKE_PROFITS')
-float tp2AtrMultInput  = input.float(title = 'TP2 ATR Mult', defval = 3.5, step = 0.1, group = 'TAKE_PROFITS')
-float tp3AtrMultInput  = input.float(title = 'TP3 ATR Mult', defval = 5.0, step = 0.1, group = 'TAKE_PROFITS')
-float tp4AtrMultInput  = input.float(title = 'TP4 ATR Mult', defval = 7.0, step = 0.1, group = 'TAKE_PROFITS')
+float tp1AtrMultInput    = input.float(title = 'Core Trend TP1 ATR Mult', defval = 2.0, step = 0.1, group = 'TAKE_PROFITS')
+float tp2AtrMultInput    = input.float(title = 'Core Trend TP2 ATR Mult', defval = 3.5, step = 0.1, group = 'TAKE_PROFITS')
+float tp3AtrMultInput    = input.float(title = 'Core Trend TP3 ATR Mult', defval = 5.0, step = 0.1, group = 'TAKE_PROFITS')
+float tp4AtrMultInput    = input.float(title = 'Core Trend TP4 ATR Mult', defval = 7.0, step = 0.1, group = 'TAKE_PROFITS')
+float divTp1AtrMultInput = input.float(title = 'Div TP1 ATR Mult', defval = 2.0, step = 0.1, group = 'TAKE_PROFITS')
+float divTp2AtrMultInput = input.float(title = 'Div TP2 ATR Mult', defval = 3.5, step = 0.1, group = 'TAKE_PROFITS')
+float divTp3AtrMultInput = input.float(title = 'Div TP3 ATR Mult', defval = 5.0, step = 0.1, group = 'TAKE_PROFITS')
+float divTp4AtrMultInput = input.float(title = 'Div TP4 ATR Mult', defval = 7.0, step = 0.1, group = 'TAKE_PROFITS')
 
 float atrValue = ta.atr(atrLengthInput)
 
@@ -3561,15 +3565,20 @@ initializeTradeSession(Settings settings, string tradeDirection) =>
         trade.slLevel  := isLong ? math.round_to_mintick(trade.entryLevel - slAtrMultInput * atrValue)
                                  : math.round_to_mintick(trade.entryLevel + slAtrMultInput * atrValue)
 
-    // Stretch Runner TP Levels across ALL trade types: 1.00 ATR / 2.50 ATR / 4.00 ATR / 6.00 ATR
-    trade.tp1Level := isLong ? math.round_to_mintick(trade.entryLevel + tp1AtrMultInput * atrValue)
-                             : math.round_to_mintick(trade.entryLevel - tp1AtrMultInput * atrValue)
-    trade.tp2Level := isLong ? math.round_to_mintick(trade.entryLevel + tp2AtrMultInput * atrValue)
-                             : math.round_to_mintick(trade.entryLevel - tp2AtrMultInput * atrValue)
-    trade.tp3Level := isLong ? math.round_to_mintick(trade.entryLevel + tp3AtrMultInput * atrValue)
-                             : math.round_to_mintick(trade.entryLevel - tp3AtrMultInput * atrValue)
-    trade.tp4Level := isLong ? math.round_to_mintick(trade.entryLevel + tp4AtrMultInput * atrValue)
-                             : math.round_to_mintick(trade.entryLevel - tp4AtrMultInput * atrValue)
+    // Take Profit Levels: Core Trend & Divergence (2.0, 3.5, 5.0, 7.0 ATR)
+    float effTp1Mult = isDivTrade ? divTp1AtrMultInput : tp1AtrMultInput
+    float effTp2Mult = isDivTrade ? divTp2AtrMultInput : tp2AtrMultInput
+    float effTp3Mult = isDivTrade ? divTp3AtrMultInput : tp3AtrMultInput
+    float effTp4Mult = isDivTrade ? divTp4AtrMultInput : tp4AtrMultInput
+
+    trade.tp1Level := isLong ? math.round_to_mintick(trade.entryLevel + effTp1Mult * atrValue)
+                             : math.round_to_mintick(trade.entryLevel - effTp1Mult * atrValue)
+    trade.tp2Level := isLong ? math.round_to_mintick(trade.entryLevel + effTp2Mult * atrValue)
+                             : math.round_to_mintick(trade.entryLevel - effTp2Mult * atrValue)
+    trade.tp3Level := isLong ? math.round_to_mintick(trade.entryLevel + effTp3Mult * atrValue)
+                             : math.round_to_mintick(trade.entryLevel - effTp3Mult * atrValue)
+    trade.tp4Level := isLong ? math.round_to_mintick(trade.entryLevel + effTp4Mult * atrValue)
+                             : math.round_to_mintick(trade.entryLevel - effTp4Mult * atrValue)
 
     trade.breakEvenLevel    := trade.entryLevel
     trade.startBarIndex     := bar_index
@@ -4088,7 +4097,8 @@ if Fire_Alert and enable_alerts
     float fireSlDist = 0.5 * fireAvg10
     float fireEntry  = isFireDiv ? math.round_to_mintick((high + low) / 2.0) : trendLine
     float fireSl     = isFireDiv ? (isFireLong ? math.round_to_mintick(low - fireSlDist) : math.round_to_mintick(high + fireSlDist)) : (isFireLong ? math.round_to_mintick(fireEntry - slAtrMultInput * atrValue) : math.round_to_mintick(fireEntry + slAtrMultInput * atrValue))
-    float fireTp     = isFireLong ? math.round_to_mintick(fireEntry + tp1AtrMultInput * atrValue) : math.round_to_mintick(fireEntry - tp1AtrMultInput * atrValue)
+    float fireTpMult = isFireDiv ? divTp1AtrMultInput : tp1AtrMultInput
+    float fireTp     = isFireLong ? math.round_to_mintick(fireEntry + fireTpMult * atrValue) : math.round_to_mintick(fireEntry - fireTpMult * atrValue)
     string fireStatus = isFireDiv ? "ACTIVE LIMIT" : "OPEN"
     string _firePay = '{' + str.format(
          '"trigger":"FireAlert","secret":"{0}","symbol":"{1}","type":"{2}","status":"' + fireStatus + '","entryPrice":"{3}","slLevel":"{4}","tpLevel":"{5}","zone":"{6}","opening_bias":"{7}","day_type":"{8}","dayType":"{7}","marketType":"{8}","tradeMessage":"{9}","entryTime":"{10}","fire_zone":"{11}","is_ncpr":{12},"is_inside_cpr":{13},"dtc":"{14}","dbc":"{15}","prev_range":"{16}","cpr_width":"{17}","is_nva":{18},"is_rejection":{19},"is_continuation":{20},"c1":"{21}","vah":"{22}","val":"{23}","va_width":"{24}"',

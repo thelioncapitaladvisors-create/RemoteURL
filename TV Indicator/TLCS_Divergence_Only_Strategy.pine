@@ -555,10 +555,10 @@ plot(isBullishDiv ? 1 : isBearishDiv ? -1 : 0, title="Div Signal", display=displ
 
 int atrLengthInput = input.int(14, "ATR Length", group = "Stop Loss & Take Profit")
 float slAtrMultInput = input.float(0.75, "SL ATR Mult", step = 0.1, group = "Stop Loss & Take Profit")
-float tp1AtrMultInput = input.float(2.5, "TP1 ATR Mult", step = 0.1, group = "Stop Loss & Take Profit")
-float tp2AtrMultInput = input.float(4.0, "TP2 ATR Mult", step = 0.1, group = "Stop Loss & Take Profit")
-float tp3AtrMultInput = input.float(6.5, "TP3 ATR Mult", step = 0.1, group = "Stop Loss & Take Profit")
-float tp4AtrMultInput = input.float(8.0, "TP4 ATR Mult", step = 0.1, group = "Stop Loss & Take Profit")
+float tp1AtrMultInput = input.float(2.0, "TP1 ATR Mult", step = 0.1, group = "Stop Loss & Take Profit")
+float tp2AtrMultInput = input.float(3.5, "TP2 ATR Mult", step = 0.1, group = "Stop Loss & Take Profit")
+float tp3AtrMultInput = input.float(5.0, "TP3 ATR Mult", step = 0.1, group = "Stop Loss & Take Profit")
+float tp4AtrMultInput = input.float(7.0, "TP4 ATR Mult", step = 0.1, group = "Stop Loss & Take Profit")
 
 float atrValue = ta.atr(atrLengthInput)
 
