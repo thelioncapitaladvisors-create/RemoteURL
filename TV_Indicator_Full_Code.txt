@@ -545,7 +545,7 @@ twilightr3= (minus >= plus) and (fPivotPDEMAF <= fPivotPDEMAS) and (m0 <= m10) ?
 
 AdxCol2 = (plus >= minus) and (fPivotPDEMAF >= fPivotPDEMAS) and (m0 >= m10) ? color.rgb(25, 139, 84) : (minus >= plus) and (fPivotPDEMAF <= fPivotPDEMAS) and (m0 <= m10) ? color.maroon : (fShortEMA >= fMedEMA ? color.rgb(25, 139, 84) : color.maroon)
 
-plot(fMedEMA, title = 'PEMAMed', style = plot.style_line, color = color.new(AdxCol1, twilightr2), linewidth = 1)
+plot(fMedEMA, title = 'PEMAMed', style = plot.style_line, color = color.new(AdxCol1, twilightr2), linewidth = 2)
 plot(fShortEMA, title = 'PEMASlow', style = plot.style_line, color = color.new(AdxCol, twilightr2), linewidth = 1)
 
 

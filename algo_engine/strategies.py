@@ -81,14 +81,13 @@ class StrategyConfig:
     Configuration for strategy triggers.
     Default values match Pine Script inputs.
     """
-    # ATR-Based SL/TP Multipliers (lines 2360-2365)
     atr_length: int = 14
-    sl_atr_mult: float = 0.75      # SL = 0.75 * ATR from entry
+    sl_atr_mult: float = 1.00      # Pure Fixed 1.0 ATR Initial SL = 1.00 * ATR from entry
     div_sl_atr_mult: float = 1.00  # Divergence SL = 1.00 * ATR from entry
-    tp1_atr_mult: float = 2.5      # TP1 = 2.5 * ATR from entry
-    tp2_atr_mult: float = 4.0      # TP2 = 4.0 * ATR from entry
-    tp3_atr_mult: float = 6.5      # TP3 = 6.5 * ATR from entry
-    tp4_atr_mult: float = 8.0      # TP4 = 8.0 * ATR from entry
+    tp1_atr_mult: float = 2.0      # TP1 = 2.0 * ATR from entry
+    tp2_atr_mult: float = 3.5      # TP2 = 3.5 * ATR from entry
+    tp3_atr_mult: float = 5.0      # TP3 = 5.0 * ATR from entry
+    tp4_atr_mult: float = 7.0      # TP4 = 7.0 * ATR from entry
 
     # EMA Periods for trend/zone detection
     short_ema_period: int = 13      # fShort_EMA (lines 2399, 2414)
@@ -914,17 +913,15 @@ class StrategyEngine:
                 tp3 = round(entry_price - cfg.tp3_atr_mult * atr_val, 2)
                 tp4 = round(entry_price - cfg.tp4_atr_mult * atr_val, 2)
         elif is_long:
-            # Option B: Structural Candle Extreme (Signal Bar Low - 0.50 * ATR)
-            ref_low = bar_low if bar_low > 0 else entry_price
-            sl  = round(ref_low - 0.50 * atr_val, 2)
+            # Option 2: Pure Fixed 1.0 ATR Initial SL (Entry - 1.00 * ATR)
+            sl  = round(entry_price - cfg.sl_atr_mult * atr_val, 2)
             tp1 = round(entry_price + cfg.tp1_atr_mult * atr_val, 2)
             tp2 = round(entry_price + cfg.tp2_atr_mult * atr_val, 2)
             tp3 = round(entry_price + cfg.tp3_atr_mult * atr_val, 2)
             tp4 = round(entry_price + cfg.tp4_atr_mult * atr_val, 2)
         else:
-            # Option B: Structural Candle Extreme (Signal Bar High + 0.50 * ATR)
-            ref_high = bar_high if bar_high > 0 else entry_price
-            sl  = round(ref_high + 0.50 * atr_val, 2)
+            # Option 2: Pure Fixed 1.0 ATR Initial SL (Entry + 1.00 * ATR)
+            sl  = round(entry_price + cfg.sl_atr_mult * atr_val, 2)
             tp1 = round(entry_price - cfg.tp1_atr_mult * atr_val, 2)
             tp2 = round(entry_price - cfg.tp2_atr_mult * atr_val, 2)
             tp3 = round(entry_price - cfg.tp3_atr_mult * atr_val, 2)

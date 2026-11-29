@@ -545,7 +545,7 @@ twilightr3= (minus >= plus) and (fPivotPDEMAF <= fPivotPDEMAS) and (m0 <= m10) ?
 
 AdxCol2 = (plus >= minus) and (fPivotPDEMAF >= fPivotPDEMAS) and (m0 >= m10) ? color.rgb(25, 139, 84) : (minus >= plus) and (fPivotPDEMAF <= fPivotPDEMAS) and (m0 <= m10) ? color.maroon : (fShortEMA >= fMedEMA ? color.rgb(25, 139, 84) : color.maroon)
 
-plot(fMedEMA, title = 'PEMAMed', style = plot.style_line, color = color.new(AdxCol1, twilightr2), linewidth = 1)
+plot(fMedEMA, title = 'PEMAMed', style = plot.style_line, color = color.new(AdxCol1, twilightr2), linewidth = 2)
 plot(fShortEMA, title = 'PEMASlow', style = plot.style_line, color = color.new(AdxCol, twilightr2), linewidth = 1)
 
 
@@ -2712,15 +2712,13 @@ zigzagLength = input.int(13, 'Length', group = 'Zigzag', tooltip = 'Zigzag Lengt
 repaint = input.bool(true, 'Repaint', 'If selected, divergence lines repaint as per the latest info.', group = 'Miscellaneous', display = display.none)
 
 bullishDivergenceAlert = input.bool(true, 'Bullish Divergence', 'Alert on bullish divergence', group = 'Alerts', display = display.none)
-bullishHiddenDivergenceAlert = input.bool(false, 'Bullish Hidden Divergence', 'Alert on bullish hidden divergence', group = 'Alerts', display = display.none)
+bullishHiddenDivergenceAlert = input.bool(true, 'Bullish Hidden Divergence', 'Alert on bullish hidden divergence', group = 'Alerts', display = display.none)
 bearishDivergenceAlert = input.bool(true, 'Bearish Divergence', 'Alert on bearish divergence', group = 'Alerts', display = display.none)
-bearishHiddenDivergenceAlert = input.bool(false, 'Bearish Hidden Divergence', 'Alert on bearish hidden divergence', group = 'Alerts', display = display.none)
+bearishHiddenDivergenceAlert = input.bool(true, 'Bearish Hidden Divergence', 'Alert on bearish hidden divergence', group = 'Alerts', display = display.none)
 
 trendMethodInt = trendMethod == 'Zigzag' ? 1 : trendMethod == 'External' ? 3 : 2
 var map<int, float> priceMap = map.new<int, float>()
-var map<int, float> oscillatorMap = map.new<int, float>()
 priceMap.put(bar_index, close)
-oscillatorMap.put(bar_index, oscillator)
 
 enum DivergenceType
     BullishDivergence = "Bullish Divergence"
@@ -2850,45 +2848,26 @@ method divergence(Zigzag this, array<DivergenceObject> divergenceObjects, Zigzag
 
                 sentiment = math.sign(oscRatio - priceRatio)
                 trend = properties.trendMethod == 3 ? math.sign(lastTrend) : properties.trendMethod == 1 ? math.sign(dir * (llastRatio - 1)) : math.sign(llastMa - lastMa)
-                // Remove trend-direction ternary check for Regular Divergence (D) so D triggers purely on price vs oscillator divergence
+//                divergence = trend == dir and sentiment < 0 ? 1 : trend != dir and sentiment > 0 ? -1 : 0
+                // NEW (Decoupled: D triggers on sentiment < 0 regardless of trend):
                 divergence = sentiment < 0 ? 1 : trend != dir and sentiment > 0 ? -1 : 0
                 
                 if divergence != 0
                     divergenceType := getDivergenceType(dir, divergence)
 
                     validDivergence = true
-                    // Gating for Hidden Divergence: Must be formed with CPR or within VAH and VAL levels
-                    bool isHidden = (divergenceType == DivergenceType.BullishHiddenDivergence or divergenceType == DivergenceType.BearishHiddenDivergence)
-                    if isHidden
-                        float cprTop = math.max(DTc, DBc)
-                        float cprBot = math.min(DTc, DBc)
-                        float vahLvl = math.max(VAH, VAL)
-                        float valLvl = math.min(VAH, VAL)
-                        bool formedWithCPR = (pricePoint.price >= cprBot and pricePoint.price <= cprTop) or (lastPricePoint.price >= cprBot and lastPricePoint.price <= cprTop) or (high >= cprBot and low <= cprTop) or (close >= cprBot and close <= cprTop)
-                        bool formedWithinVAHVAL = (pricePoint.price >= valLvl and pricePoint.price <= vahLvl) or (lastPricePoint.price >= valLvl and lastPricePoint.price <= vahLvl) or (high >= valLvl and low <= vahLvl) or (close >= valLvl and close <= vahLvl)
-                        if not (formedWithCPR or formedWithinVAHVAL)
+                    for bar = lastPricePoint.index + 1 to pricePoint.index - 1 by 1
+                        priceAtBar = priceMap.get(bar)
+                        
+                        px1 = lastPricePoint.index
+                        py1 = lastPricePoint.price
+                        px2 = pricePoint.index
+                        py2 = pricePoint.price
+                        priceTheoPrice = py1 + ((py2 - py1) / (px2 - px1)) * (bar - px1)
+
+                        if priceAtBar * dir > priceTheoPrice * dir
                             validDivergence := false
-
-                    if validDivergence
-                        for bar = lastPricePoint.index + 1 to pricePoint.index - 1 by 1
-                            priceAtBar = priceMap.get(bar)
-                            oscillatorAtBar = oscillatorMap.get(bar)
-                            
-                            px1 = lastPricePoint.index
-                            py1 = lastPricePoint.price
-                            px2 = pricePoint.index
-                            py2 = pricePoint.price
-                            priceTheoPrice = py1 + ((py2 - py1) / (px2 - px1)) * (bar - px1)
-
-                            x1 = llastOscillatorPoint.index
-                            y1 = llastOscillatorPoint.price
-                            x2 = oscillatorPoint.index
-                            y2 = oscillatorPoint.price
-                            oscTheoPrice = y1 + ((y2 - y1) / (x2 - x1)) * (bar - x1)
-
-                            if priceAtBar * dir > priceTheoPrice * dir or oscillatorAtBar * dir > oscTheoPrice * dir
-                                validDivergence := false
-                                break
+                            break
 
                     if validDivergence
                         priceLabelText = divergenceType == DivergenceType.BullishDivergence or divergenceType == DivergenceType.BearishDivergence ? 'D' : 'H'
@@ -2899,16 +2878,18 @@ method divergence(Zigzag this, array<DivergenceObject> divergenceObjects, Zigzag
                         propLabel = labelPropertiesMap.get(divergenceType)
 
                         pLine = line.new(lastPricePoint.time, lastPricePoint.price, pricePoint.time, pricePoint.price, xloc=xloc.bar_time, extend=propLine.extend, color=propLine.color, style=propLine.style, width=1, force_overlay=true)
-                        line oLine = na
+                        oLine = line.new(llastOscillatorPoint.time, llastOscillatorPoint.price, oscillatorPoint.time, oscillatorPoint.price, xloc=xloc.bar_time, extend=propLine.extend, color=propLine.color, style=propLine.style, width=1, force_overlay=false)
 
                         pLabel = label.new(pricePoint.time, pricePoint.price, text=priceLabelText, xloc=xloc.bar_time, yloc=propLabel.yloc, color=propLabel.color, style=propLabel.style, textcolor=propLabel.textcolor, size=propLabel.size, textalign=propLabel.textalign, tooltip=priceTooltipText, force_overlay=true)
-                        label oLabel = na
+                        oLabel = label.new(oscillatorPoint.time, oscillatorPoint.price, text=priceLabelText, xloc=xloc.bar_time, yloc=propLabel.yloc, color=propLabel.color, style=propLabel.style, textcolor=propLabel.textcolor, size=propLabel.size, textalign=propLabel.textalign, tooltip=priceTooltipText, force_overlay=false)
                         
+                        if allowedDivergenceTypes.get(divergenceType)
+                            alert('Alert : ' + priceTooltipText, alert.freq_once_per_bar_close)
+                            
                         divergenceObject = DivergenceObject.new(pLine, oLine, pLabel, oLabel, lastPricePoint.index, pricePoint.index, pricePoint, divergenceType)
                         divergenceObjects.push(divergenceObject)
                         true
                     else
-                        divergenceType := DivergenceType.None
                         false
 
     divergenceType
@@ -2957,12 +2938,12 @@ firstTradeInput                     = oneYearAgo
 
 // ── ATR-Based SL/TP ──────────────────────────────────────────
 int   atrLengthInput   = input.int(title = 'ATR Length',     defval = 14,  group = 'STOP_LOSS')
-float slAtrMultInput   = input.float(title = 'SL ATR Mult',  defval = 0.75, step = 0.1, group = 'STOP_LOSS')
+float slAtrMultInput   = input.float(title = 'SL ATR Mult',  defval = 1.0, step = 0.1, group = 'STOP_LOSS')
 float divSlAtrMultInput = input.float(title = 'Divergence SL ATR Mult', defval = 1.0, step = 0.1, group = 'STOP_LOSS')
-float tp1AtrMultInput  = input.float(title = 'TP1 ATR Mult', defval = 2.5, step = 0.1, group = 'TAKE_PROFITS')
-float tp2AtrMultInput  = input.float(title = 'TP2 ATR Mult', defval = 4.0, step = 0.1, group = 'TAKE_PROFITS')
-float tp3AtrMultInput  = input.float(title = 'TP3 ATR Mult', defval = 6.5, step = 0.1, group = 'TAKE_PROFITS')
-float tp4AtrMultInput  = input.float(title = 'TP4 ATR Mult', defval = 8.0, step = 0.1, group = 'TAKE_PROFITS')
+float tp1AtrMultInput  = input.float(title = 'TP1 ATR Mult', defval = 2.0, step = 0.1, group = 'TAKE_PROFITS')
+float tp2AtrMultInput  = input.float(title = 'TP2 ATR Mult', defval = 3.5, step = 0.1, group = 'TAKE_PROFITS')
+float tp3AtrMultInput  = input.float(title = 'TP3 ATR Mult', defval = 5.0, step = 0.1, group = 'TAKE_PROFITS')
+float tp4AtrMultInput  = input.float(title = 'TP4 ATR Mult', defval = 7.0, step = 0.1, group = 'TAKE_PROFITS')
 
 float atrValue = ta.atr(atrLengthInput)
 
@@ -3186,16 +3167,36 @@ evaluateTradeProgress(Settings settings, TradeLogic trade, bool triggerTrail, fl
 
     // 3. TAKE PROFIT EVALUATIONS (ONLY run if trade is STILL ACTIVE and NOT stopped out)
     if not trade.isClosed and trade.hasHitEntry
+        bool isDivTrade = str.contains(trade.tradeDirection, 'DIVERGENCE')
+
         // TP1
         float tpLevel = trade.tp1Level
         if not trade.tp1Triggered and (isLong_ ? high >= tpLevel : low <= tpLevel)
             trade.tp1Triggered        := true
             justHitTP                 := true
-            trade.positionRemaining   -= settings.tp1ProfitRatio
-            profit += calculateProfit(settings, trade, trade.entryLevel, trade.tp1Level, settings.leverage, isLong_, settings.tp1ProfitRatio)
-            // At TP1 hit: SL stays as it is (risk preserved until price reaches between TP1 and TP2)
+            if isDivTrade
+                trade.positionRemaining   -= settings.tp1ProfitRatio
+                profit += calculateProfit(settings, trade, trade.entryLevel, trade.tp1Level, settings.leverage, isLong_, settings.tp1ProfitRatio)
+                // Divergence: At TP1 hit, SL stays as it is (risk preserved until price reaches between TP1 and TP2)
+            else
+                // Core Trend Stretch Runner: Check if fLongEMA is positioned safely to trail beyond entry
+                bool canTrailEMA = isLong_ ? (not na(fLongEMA) and fLongEMA > trade.entryLevel and fLongEMA < close) : (not na(fLongEMA) and fLongEMA < trade.entryLevel and fLongEMA > close)
+                if canTrailEMA
+                    // Book 50% profit + Move SL to Breakeven
+                    trade.positionRemaining   -= 50.0
+                    profit += calculateProfit(settings, trade, trade.entryLevel, trade.tp1Level, settings.leverage, isLong_, 50.0)
+                    if settings.breakEvenEnabled
+                        trade.breakEvenAllowed := true
+                        trade.breakEvenLevel   := trade.entryLevel
+                        if isLong_ ? trade.slLevel < trade.breakEvenLevel : trade.slLevel > trade.breakEvenLevel
+                            trade.slLevel := trade.breakEvenLevel
+                            trade.trailingSLActivated := true
+                else
+                    // User Note: If trailing SL through EMA is not possible (EMA is still on wrong side of entry),
+                    // rely on Rigid Step Lock temporarily instead of Book 50% + Move SL to BE to avoid immature termination.
+                    trade.breakEvenAllowed := false
 
-        // ── 3.0 MIDPOINT TP1-TP2 BREAKEVEN: Move SL to Entry when price reaches 50% midpoint between TP1 and TP2 ──
+        // ── 3.0 MIDPOINT TP1-TP2 BREAKEVEN & STEP LOCK EVALUATION ──
         float midTP1TP2Level = (trade.tp1Level + trade.tp2Level) / 2.0
         bool midTP1TP2Reached = not trade.tp2Triggered and (isLong_ ? high >= midTP1TP2Level : low <= midTP1TP2Level)
         if midTP1TP2Reached and settings.breakEvenEnabled
@@ -3205,13 +3206,30 @@ evaluateTradeProgress(Settings settings, TradeLogic trade, bool triggerTrail, fl
                 trade.slLevel := trade.breakEvenLevel
                 trade.trailingSLActivated := true
 
+        // ── 3.1 CORE TREND DYNAMIC fLongEMA (55 EMA) TRAILING RATCHET BETWEEN TP1 & TP2 ──
+        if not isDivTrade and trade.tp1Triggered and not trade.tp2Triggered
+            if isLong_
+                if not na(fLongEMA) and fLongEMA > trade.slLevel and fLongEMA < close
+                    trade.slLevel := math.round_to_mintick(fLongEMA)
+                    trade.trailingSLActivated := true
+            else
+                if not na(fLongEMA) and fLongEMA < trade.slLevel and fLongEMA > close
+                    trade.slLevel := math.round_to_mintick(fLongEMA)
+                    trade.trailingSLActivated := true
+
         // TP2
         tpLevel := trade.tp2Level
         if not trade.tp2Triggered and (isLong_ ? high >= tpLevel : low <= tpLevel)
             trade.tp2Triggered      := true
             justHitTP               := true
-            trade.positionRemaining -= settings.tp2ProfitRatio
-            profit += calculateProfit(settings, trade, trade.entryLevel, trade.tp2Level, settings.leverage, isLong_, settings.tp2ProfitRatio)
+            if isDivTrade
+                trade.positionRemaining -= settings.tp2ProfitRatio
+                profit += calculateProfit(settings, trade, trade.entryLevel, trade.tp2Level, settings.leverage, isLong_, settings.tp2ProfitRatio)
+            else
+                // If 50% scale-out was deferred by Rigid Step Lock fallback, bank it now at TP2
+                if trade.positionRemaining > 50.0
+                    trade.positionRemaining -= 50.0
+                    profit += calculateProfit(settings, trade, trade.entryLevel, trade.tp2Level, settings.leverage, isLong_, 50.0)
             if settings.breakEvenEnabled
                 trade.breakEvenAllowed := true
                 trade.breakEvenLevel   := trade.tp1Level
@@ -3224,8 +3242,9 @@ evaluateTradeProgress(Settings settings, TradeLogic trade, bool triggerTrail, fl
         if not trade.tp3Triggered and (isLong_ ? high >= tpLevel : low <= tpLevel)
             trade.tp3Triggered      := true
             justHitTP               := true
-            trade.positionRemaining -= settings.tp3ProfitRatio
-            profit += calculateProfit(settings, trade, trade.entryLevel, trade.tp3Level, settings.leverage, isLong_, settings.tp3ProfitRatio)
+            if isDivTrade
+                trade.positionRemaining -= settings.tp3ProfitRatio
+                profit += calculateProfit(settings, trade, trade.entryLevel, trade.tp3Level, settings.leverage, isLong_, settings.tp3ProfitRatio)
             if settings.breakEvenEnabled
                 trade.breakEvenAllowed := true
                 trade.breakEvenLevel   := trade.tp2Level
@@ -3238,14 +3257,21 @@ evaluateTradeProgress(Settings settings, TradeLogic trade, bool triggerTrail, fl
         if not trade.tp4Triggered and (isLong_ ? high >= tpLevel : low <= tpLevel)
             trade.tp4Triggered      := true
             justHitTP               := true
-            trade.positionRemaining -= settings.tp4ProfitRatio
-            profit += calculateProfit(settings, trade, trade.entryLevel, trade.tp4Level, settings.leverage, isLong_, settings.tp4ProfitRatio)
-            if settings.breakEvenEnabled
-                trade.breakEvenAllowed := true
-                trade.breakEvenLevel   := trade.tp3Level
-                if isLong_ ? trade.slLevel < trade.breakEvenLevel : trade.slLevel > trade.breakEvenLevel
-                    trade.slLevel := trade.breakEvenLevel
-                    trade.trailingSLActivated := true
+            if not isDivTrade
+                // Core Trend full exit at TP4 (+6.0R)
+                profit += calculateProfit(settings, trade, trade.entryLevel, trade.tp4Level, settings.leverage, isLong_, trade.positionRemaining)
+                trade.positionRemaining := 0.0
+                trade.isClosed          := true
+                trade.closeLevel        := trade.tp4Level
+            else
+                trade.positionRemaining -= settings.tp4ProfitRatio
+                profit += calculateProfit(settings, trade, trade.entryLevel, trade.tp4Level, settings.leverage, isLong_, settings.tp4ProfitRatio)
+                if settings.breakEvenEnabled
+                    trade.breakEvenAllowed := true
+                    trade.breakEvenLevel   := trade.tp3Level
+                    if isLong_ ? trade.slLevel < trade.breakEvenLevel : trade.slLevel > trade.breakEvenLevel
+                        trade.slLevel := trade.breakEvenLevel
+                        trade.trailingSLActivated := true
 
     // 4. EMA Trailing SL
     if trade.tp4Triggered and not trade.isClosed
@@ -3531,19 +3557,17 @@ initializeTradeSession(Settings settings, string tradeDirection) =>
     if isDivTrade
         trade.slLevel := isLong ? math.round_to_mintick(low - divSlDist) : math.round_to_mintick(high + divSlDist)
     else
-        // Option B (Structural Candle Extreme): Anchor initial SL to Signal Bar Extreme
-        trade.slLevel  := isLong ? math.round_to_mintick(low - 0.50 * atrValue)
-                                 : math.round_to_mintick(high + 0.50 * atrValue)
+        // Option 2 (Pure Fixed 1.0 ATR Initial SL): Anchor initial SL strictly to Entry ± 1.00 * ATR
+        trade.slLevel  := isLong ? math.round_to_mintick(trade.entryLevel - slAtrMultInput * atrValue)
+                                 : math.round_to_mintick(trade.entryLevel + slAtrMultInput * atrValue)
 
+    // Stretch Runner TP Levels across ALL trade types: 1.00 ATR / 2.50 ATR / 4.00 ATR / 6.00 ATR
     trade.tp1Level := isLong ? math.round_to_mintick(trade.entryLevel + tp1AtrMultInput * atrValue)
                              : math.round_to_mintick(trade.entryLevel - tp1AtrMultInput * atrValue)
-
     trade.tp2Level := isLong ? math.round_to_mintick(trade.entryLevel + tp2AtrMultInput * atrValue)
                              : math.round_to_mintick(trade.entryLevel - tp2AtrMultInput * atrValue)
-
     trade.tp3Level := isLong ? math.round_to_mintick(trade.entryLevel + tp3AtrMultInput * atrValue)
                              : math.round_to_mintick(trade.entryLevel - tp3AtrMultInput * atrValue)
-
     trade.tp4Level := isLong ? math.round_to_mintick(trade.entryLevel + tp4AtrMultInput * atrValue)
                              : math.round_to_mintick(trade.entryLevel - tp4AtrMultInput * atrValue)
 
@@ -3791,6 +3815,17 @@ if ext_bearishHiddenDiv == 1.0
 bool isBullishConfirmCandle = (close > open) and (close > close[1])
 bool isBearishConfirmCandle = (close < open) and (close < close[1])
 
+// Platform v5.0: Power Candle Fast-Track Confirmation for Divergence (Mandate Nov 2026)
+// When Bar 1 immediately following D or H forms a Power Candle (body >= 60% range and strong close),
+// confirm immediately on Bar 1 close and bypass lagging DMI filter. Standard candles retain DMI filter.
+float candleRange = math.max(high - low, syminfo.mintick)
+float candleBody  = math.abs(close - open)
+bool isBullPowerCandle = (close > open) and (candleBody >= 0.60 * candleRange) and (GREEN1 or close > high[1] or close >= high - 0.20 * candleRange)
+bool isBearPowerCandle = (close < open) and (candleBody >= 0.60 * candleRange) and (RED1 or close < low[1] or close <= low + 0.20 * candleRange)
+
+bool isBullPowerConfirm = (close > open) and (isBullPowerCandle or GREEN1)
+bool isBearPowerConfirm = (close < open) and (isBearPowerCandle or RED1)
+
 // Invalidation checks: if price breaks beyond the divergence bar's extreme during subsequent bars, invalidate setup
 if not na(lastRegBullDivBar) and (low < lastRegBullDivLow or close < lastRegBullDivLow)
     lastRegBullDivBar  := na
@@ -3839,15 +3874,16 @@ bool inWindowHiddenBull = not na(barsSinceHiddenBull) and barsSinceHiddenBull >=
 bool inWindowHiddenBear = not na(barsSinceHiddenBear) and barsSinceHiddenBear >= 1 and barsSinceHiddenBear <= 5
 
 // Confirmation triggers on the CLOSE of the confirmation candle:
-// Regular Divergence strictly requires subsequent directional confirmation candle close (zero unconfirmed entries)
-// Version 3.0: Symmetrical DMI Directional Filter (Avoid Long D when minus > plus, avoid Short D when plus > minus)
-bool confirmedRegBull = inWindowRegBull and isBullishConfirmCandle and not (minus > plus) and (na(lastFiredRegBullBar) or lastFiredRegBullBar < lastRegBullDivBar)
-bool confirmedRegBear = inWindowRegBear and isBearishConfirmCandle and not (plus > minus) and (na(lastFiredRegBearBar) or lastFiredRegBearBar < lastRegBearDivBar)
+// Power Candle on Bar 1 confirms immediately. Standard candles require directional close and symmetrical DMI.
+bool isRegBullConfirmBar    = (barsSinceRegBull == 1 and isBullPowerConfirm)    or (isBullishConfirmCandle and not (minus > plus))
+bool isRegBearConfirmBar    = (barsSinceRegBear == 1 and isBearPowerConfirm)    or (isBearishConfirmCandle and not (plus > minus))
+bool isHiddenBullConfirmBar = (barsSinceHiddenBull == 1 and isBullPowerConfirm) or (isBullishConfirmCandle and not (minus > plus))
+bool isHiddenBearConfirmBar = (barsSinceHiddenBear == 1 and isBearPowerConfirm) or (isBearishConfirmCandle and not (plus > minus))
 
-// Hidden Divergence strictly requires subsequent directional confirmation candle close (zero unconfirmed entries)
-// Version 3.0: Symmetrical DMI Directional Filter (Avoid Long H when minus > plus, avoid Short H when plus > minus)
-bool confirmedHiddenBull = inWindowHiddenBull and isBullishConfirmCandle and not (minus > plus) and (na(lastFiredHiddenBullBar) or lastFiredHiddenBullBar < lastHiddenBullDivBar)
-bool confirmedHiddenBear = inWindowHiddenBear and isBearishConfirmCandle and not (plus > minus) and (na(lastFiredHiddenBearBar) or lastFiredHiddenBearBar < lastHiddenBearDivBar)
+bool confirmedRegBull    = inWindowRegBull    and isRegBullConfirmBar    and (na(lastFiredRegBullBar) or lastFiredRegBullBar < lastRegBullDivBar)
+bool confirmedRegBear    = inWindowRegBear    and isRegBearConfirmBar    and (na(lastFiredRegBearBar) or lastFiredRegBearBar < lastRegBearDivBar)
+bool confirmedHiddenBull = inWindowHiddenBull and isHiddenBullConfirmBar and (na(lastFiredHiddenBullBar) or lastFiredHiddenBullBar < lastHiddenBullDivBar)
+bool confirmedHiddenBear = inWindowHiddenBear and isHiddenBearConfirmBar and (na(lastFiredHiddenBearBar) or lastFiredHiddenBearBar < lastHiddenBearDivBar)
 
 // Record fired bar to prevent duplicate entries for the same divergence
 if confirmedRegBull
@@ -3864,14 +3900,12 @@ bool standardLightningBuy  = (CanBuy and ScalpBuy)
 bool standardLightningSell = (CanSell and ScalpSell)
 
 // 2. Regular Divergence Signals (Standalone Strategy - Confirmed on candle close, exempt from day types, NCPR and H4/L4 gating)
-// Version 3.0: Symmetrical DMI Directional Filter
-bool DivergenceBuy  = confirmedRegBull and not (minus > plus)
-bool DivergenceSell = confirmedRegBear and not (plus > minus)
+bool DivergenceBuy  = confirmedRegBull
+bool DivergenceSell = confirmedRegBear
 
 // 3. Hidden Divergence Signals (Standalone Strategy - Confirmed on candle close, exempt from day types, NCPR and H4/L4 gating)
-// Version 4.0: Symmetrical DMI Directional Filter
-bool HiddenDivBuy   = confirmedHiddenBull and not (minus > plus)
-bool HiddenDivSell  = confirmedHiddenBear and not (plus > minus)
+bool HiddenDivBuy   = confirmedHiddenBull
+bool HiddenDivSell  = confirmedHiddenBear
 
 // Combined Lightning Buy / Sell
 bool LightningBuy   = standardLightningBuy
@@ -4025,7 +4059,12 @@ bool isInFireZone = not (Greenzcol or Redzcol)
 
 Fire_Alert = Anysignal and isInFireZone
 
-plotshape(Fire_Alert, title = 'Confluence Alert', style = shape.circle, location = location.top, color = isFireLong ? color.green : color.red, size = size.tiny)
+// 1. Export numeric signal to Oscillator ("Link to Intraday Fire Signal" in VM Boss Oscillator dropdown):
+plot(isInFireZone and isFireLong ? 1 : isInFireZone and isFireShort ? -1 : 0, title = "Fire Signal Export", display = display.none)
+
+// 2. Crisp 3D Emoji circle marker for Confluence Alert (eliminating the flat vector circle):
+plotchar(Fire_Alert and isFireLong,  title = 'Confluence Alert (Long)',  char = '🟢', location = location.top, size = size.tiny)
+plotchar(Fire_Alert and isFireShort, title = 'Confluence Alert (Short)', char = '🔴', location = location.top, size = size.tiny)
 
 string fireActiveSignal = JustMissileBuy ? 'LONG MISSILE' : JustMissileSell ? 'SHORT MISSILE' : JustScalpBuy ? 'LONG SCALP' : JustScalpSell ? 'SHORT SCALP' : LightningBuy ? 'LONG LIGHTNING' : LightningSell ? 'SHORT LIGHTNING' : DivergenceBuy ? 'LONG DIVERGENCE' : DivergenceSell ? 'SHORT DIVERGENCE' : HiddenDivBuy ? 'LONG HIDDEN DIVERGENCE' : HiddenDivSell ? 'SHORT HIDDEN DIVERGENCE' : ExtremeReversalBuy ? 'LONG EXTREME REVERSAL' : ExtremeReversalSell ? 'SHORT EXTREME REVERSAL' : BounceUp ? 'LONG BOUNCE' : BounceDown ? 'SHORT BOUNCE' : 'SIGNAL'
 string fireZone = isInFireZone ? 'FIREZONE' : 'ZONE'
@@ -4048,7 +4087,7 @@ if Fire_Alert and enable_alerts
     float fireAvg10  = ta.sma(high - low, 10)
     float fireSlDist = 0.5 * fireAvg10
     float fireEntry  = isFireDiv ? math.round_to_mintick((high + low) / 2.0) : trendLine
-    float fireSl     = isFireDiv ? (isFireLong ? math.round_to_mintick(low - fireSlDist) : math.round_to_mintick(high + fireSlDist)) : (isFireLong ? math.round_to_mintick(low - 0.50 * atrValue) : math.round_to_mintick(high + 0.50 * atrValue))
+    float fireSl     = isFireDiv ? (isFireLong ? math.round_to_mintick(low - fireSlDist) : math.round_to_mintick(high + fireSlDist)) : (isFireLong ? math.round_to_mintick(fireEntry - slAtrMultInput * atrValue) : math.round_to_mintick(fireEntry + slAtrMultInput * atrValue))
     float fireTp     = isFireLong ? math.round_to_mintick(fireEntry + tp1AtrMultInput * atrValue) : math.round_to_mintick(fireEntry - tp1AtrMultInput * atrValue)
     string fireStatus = isFireDiv ? "ACTIVE LIMIT" : "OPEN"
     string _firePay = '{' + str.format(
