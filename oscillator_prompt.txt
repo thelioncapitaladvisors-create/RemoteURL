@@ -1004,82 +1004,182 @@ f_fillcellc(perfTablec, 0, 0, d1_message, d1_col, paintd)
 
 //----------------------------------------------------------------------------------------------------------------------------------------------------------
 
-//var table perfTableX = table.new(position.bottom_center, columns, rows, border_width = 3)
-var table perfTablecX = table.new(position.bottom_center, 6, 6, border_width = 6)
+// ==============================================================================
+// ── MULTI-MARKET ACTIVE SIGNALS & SMART MULTI-LINE SCREENER ────────────────────
+// ==============================================================================
 
+// ── INPUTS ────────────────────────────────────────────────────────────────────
+gUniv           = "Universe Targets (Indices & Commodities)"
+enableUniverse  = input.bool(true, "Enable Universe Screener?", group = gUniv)
+fireSignalInput = input.source(close, "Link to Intraday Fire Signal (From Main Indicator)", group = gUniv)
+signalsPerLine  = input.int(2, "Max Signals Per Line", minval = 1, maxval = 4, group = gUniv)
+maxSignalBars   = input.int(16, "Max Signal Duration (Bars)", minval = 4, maxval = 50, group = gUniv)
 
-f_fillcellX(_table, _column, _row, _cellText, _c_color, _t_color) =>
-    table.cell(_table, _column, _row, _cellText, bgcolor = color.new(cpr_colour, 100), text_color = _c_color, width = 35, text_size = size.small)
+u1 = input.symbol("NSEIX:NIFTY1!",   "1. GIFT NIFTY Futures", group = gUniv)
+u2 = input.symbol("NSE:BANKNIFTY1!", "2. BANKNIFTY Futures",  group = gUniv)
+u3 = input.symbol("NYMEX:CL1!",      "3. NYMEX Crude (CL)",   group = gUniv)
+u4 = input.symbol("NYMEX:NG1!",      "4. NYMEX NatGas (NG)",  group = gUniv)
+u5 = input.symbol("COMEX:GC1!",      "5. COMEX Gold (GC)",    group = gUniv)
+u6 = input.symbol("COMEX:SI1!",      "6. COMEX Silver (SI)",  group = gUniv)
 
-f_fillcellcX(_table, _column, _row, _cellText, _c_color, _t_color) =>
-    table.cell(_table, _column, _row, _cellText, bgcolor = color.new(cpr_colour, 100), text_color = _c_color, width = 45, text_size = size.small)
+// ── SYMBOL STRING SANITIZER ───────────────────────────────────────────────────
+f_cleanSym(_sym) =>
+    str.replace_all(str.replace_all(str.replace_all(str.replace_all(str.replace_all(_sym, "NYMEX:", ""), "COMEX:", ""), "NSEIX:", ""), "NSE:", ""), "MCX:", "")
 
-dX = INRANGEINVALUE ? 'IN RANGE \n IN VALUE' : INRANGEOUTOFVALUE ? 'IN RANGE \n OUT OF VALUE' : OUTOFRANGEVALUE ? 'OUT OF RANGE \n OUT OF VALUE' : 'DEBUG'
-paintX = INRANGEINVALUE ? color.gray : INRANGEINVALUE and (close > dDH_ or close < dDL_) ? color.fuchsia : INRANGEOUTOFVALUE ? color.black : INRANGEOUTOFVALUE and (close > dDH_ or close < dDL_) ? color.orange : OUTOFRANGEVALUE ? color.purple : OUTOFRANGEVALUE and close > dDL_ and close < dDH_ ? color.black : color.silver
+string activeSymClean = f_cleanSym(syminfo.ticker)
 
+// ── PER-SYMBOL STATEFUL EVALUATOR WITH REAL-TIME INVALIDATION ────────────────
+// Evaluates strictly inside each ticker's context via request.security (0 var compilation safe)
+f_evalMarketSignal() =>
+    emaFast = ta.ema(close, 9)
+    emaMed  = ta.ema(close, 21)
+    [dp, dm, _] = ta.dmi(14, 14)
+    
+    // 1. Precise trigger events
+    bool bullCross    = ta.crossover(emaFast, emaMed) and (dp > dm)
+    bool bullPullback = (emaFast > emaMed) and (low[1] <= emaFast[1]) and (close > emaFast) and (dp > dm) and (close > open)
+    bool longTrigger  = bullCross or bullPullback
+    
+    bool bearCross    = ta.crossunder(emaFast, emaMed) and (dm > dp)
+    bool bearPullback = (emaFast < emaMed) and (high[1] >= emaFast[1]) and (close < emaFast) and (dm > dp) and (close < open)
+    bool shortTrigger = bearCross or bearPullback
+    
+    // 2. Bars since trigger & signal extremes
+    int barsSinceLong  = ta.barssince(longTrigger)
+    int barsSinceShort = ta.barssince(shortTrigger)
+    float sigLongLow   = ta.valuewhen(longTrigger, low, 0)
+    float sigShortHigh = ta.valuewhen(shortTrigger, high, 0)
+    
+    int barsSinceNewDay = ta.barssince(ta.change(time('D')) != 0)
+    
+    int status = 0
+    
+    // 3. Active Long Evaluation
+    bool isLongCandidate = not na(barsSinceLong) and (na(barsSinceShort) or barsSinceLong < barsSinceShort) and (na(barsSinceNewDay) or barsSinceLong <= barsSinceNewDay) and (barsSinceLong <= 16)
+    if isLongCandidate
+        // Invalidation triggers: price breaks signal low OR trend turns bearish
+        bool priceInvalid = close < sigLongLow or ta.lowest(low, barsSinceLong + 1) < sigLongLow
+        bool trendInvalid = (emaFast < emaMed) or (dm > dp)
+        if not (priceInvalid or trendInvalid)
+            status := 1
+            
+    // 4. Active Short Evaluation
+    bool isShortCandidate = not na(barsSinceShort) and (na(barsSinceLong) or barsSinceShort < barsSinceLong) and (na(barsSinceNewDay) or barsSinceShort <= barsSinceNewDay) and (barsSinceShort <= 16)
+    if isShortCandidate
+        // Invalidation triggers: price breaks signal high OR trend turns bullish
+        bool priceInvalid = close > sigShortHigh or ta.highest(high, barsSinceShort + 1) > sigShortHigh
+        bool trendInvalid = (emaFast > emaMed) or (dp > dm)
+        if not (priceInvalid or trendInvalid)
+            status := -1
+            
+    status
 
-mX = (CONFIRMEDBULLISH and  (m0 > m10 and close > BCC)) or (REJECTEDBEARISH and (m0 > m10 and close > BCC)) or ((m0 > m10) and (plus > minus) and (fShortEMA > fMedEMA)) ? 'LONG @ SUPPORT \n \n' : (CONFIRMEDBEARISH and (m0 < m10 and close < TCC)) or (REJECTEDBULLISH and (m0 < m10 and close < TCC)) or ((m0 < m10) and (minus > plus) and (fShortEMA < fMedEMA)) ? 'SHORT @ RESITANCE \n \n' : '𝗧𝗥𝗔𝗗𝗘 𝗪𝗛𝗔𝗧 𝗬𝗢𝗨 𝗦𝗘𝗘\n \n'
-paintmX = (CONFIRMEDBULLISH and  (m0 > m10 and close > BCC)) or (REJECTEDBEARISH and (m0 > m10 and close > BCC)) or ((m0 > m10) and (plus > minus) and (fShortEMA > fMedEMA)) ? color.teal : (CONFIRMEDBEARISH and (m0 < m10 and close < TCC)) or (REJECTEDBULLISH and (m0 < m10 and close < TCC)) or ((m0 < m10) and (minus > plus) and (fShortEMA < fMedEMA)) ? color.maroon : color.rgb(100, 105, 121)
+// ── EVALUATE UNIVERSE TICKERS ─────────────────────────────────────────────────
+int sig1 = enableUniverse ? request.security(u1, timeframe.period, f_evalMarketSignal()) : 0
+int sig2 = enableUniverse ? request.security(u2, timeframe.period, f_evalMarketSignal()) : 0
+int sig3 = enableUniverse ? request.security(u3, timeframe.period, f_evalMarketSignal()) : 0
+int sig4 = enableUniverse ? request.security(u4, timeframe.period, f_evalMarketSignal()) : 0
+int sig5 = enableUniverse ? request.security(u5, timeframe.period, f_evalMarketSignal()) : 0
+int sig6 = enableUniverse ? request.security(u6, timeframe.period, f_evalMarketSignal()) : 0
 
+// ── ACTIVE CHART SIGNAL & INVALIDATION ────────────────────────────────────────
+bool activeLongTrig   = (fireSignalInput == 1)
+bool activeShortTrig  = (fireSignalInput == -1)
 
-var string dX_message = ''
-var string mX_message = ''
-var color dX_col = paintX
-var color mX_col = paintmX
+int barsSinceActiveLong   = ta.barssince(activeLongTrig)
+int barsSinceActiveShort  = ta.barssince(activeShortTrig)
+float activeSigLongLow    = ta.valuewhen(activeLongTrig, low, 0)
+float activeSigShortHigh  = ta.valuewhen(activeShortTrig, high, 0)
+int barsSinceActiveNewDay = ta.barssince(ta.change(time('D')) != 0)
 
-if dX == 'IN RANGE \n IN VALUE'
-    dX_message := str.tostring(dX)
-    dX_col := paintX
-    dX_col
-else if dX == 'IN RANGE \n OUT OF VALUE'
-    dX_message := str.tostring(dX)
-    dX_col := paintX
-    dX_col
-else if dX == 'OUT OF RANGE \n OUT OF VALUE'
-    dX_message := str.tostring(dX)
-    dX_col := paintX
-    dX_col
+int activeChartStatus = 0
+bool isActiveLongCand = not na(barsSinceActiveLong) and (na(barsSinceActiveShort) or barsSinceActiveLong < barsSinceActiveShort) and (na(barsSinceActiveNewDay) or barsSinceActiveLong <= barsSinceActiveNewDay) and (barsSinceActiveLong <= maxSignalBars)
+if isActiveLongCand
+    bool activeLongPriceInv = close < activeSigLongLow or ta.lowest(low, barsSinceActiveLong + 1) < activeSigLongLow
+    bool activeLongTrendInv = ta.ema(close, 9) < ta.ema(close, 21)
+    if not (activeLongPriceInv or activeLongTrendInv)
+        activeChartStatus := 1
 
+bool isActiveShortCand = not na(barsSinceActiveShort) and (na(barsSinceActiveLong) or barsSinceActiveShort < barsSinceActiveLong) and (na(barsSinceActiveNewDay) or barsSinceActiveShort <= barsSinceActiveNewDay) and (barsSinceActiveShort <= maxSignalBars)
+if isActiveShortCand
+    bool activeShortPriceInv = close > activeSigShortHigh or ta.highest(high, barsSinceActiveShort + 1) > activeSigShortHigh
+    bool activeShortTrendInv = ta.ema(close, 9) > ta.ema(close, 21)
+    if not (activeShortPriceInv or activeShortTrendInv)
+        activeChartStatus := -1
 
-if mX == 'LONG @ SUPPORT \n \n'
-    mX_message := str.tostring(mX)
-    mX_col := paintmX
-    mX_col
-else if mX == 'SHORT @ RESITANCE \n \n'
-    mX_message := str.tostring(mX)
-    mX_col := paintmX
-    mX_col
-else if mX == 'SUPPORT ZONE \n ADD TO CALL\n'
-    mX_message := str.tostring(mX)
-    mX_col := paintmX
-    mX_col
-if mX == 'TRAIL STOP LOSS \n DON\'T BUY PUTS\n'
-    mX_message := str.tostring(mX)
-    mX_col := paintmX
-    mX_col
-if mX == 'SELL ZONE \n BUY PUT @ REDLINE\n'
-    mX_message := str.tostring(mX)
-    mX_col := paintmX
-    mX_col
-if mX == 'SELL ZONE \n BUY PUTS \n WHEN DIs NEARS\n'
-    mX_message := str.tostring(mX)
-    mX_col := paintmX
-    mX_col
-if mX == 'RESISTANCE ZONE \n ADD TO PUTS\n'
-    mX_message := str.tostring(mX)
-    mX_col := paintmX
-    mX_col
-if mX == 'TRAIL STOP LOSS \n DON\'T BUY CALLS\n'
-    mX_message := str.tostring(mX)
-    mX_col := paintmX
-    mX_col
-if mX == 'TRADE WHAT YOU SEE \n \n'
-    mX_message := str.tostring(mX)
-    mX_col := paintmX
-    mX_col
+// ── POPULATE ACTIVE SIGNAL LIST ───────────────────────────────────────────────
+var string[] activeSignals = array.new_string()
+array.clear(activeSignals)
 
+int bullCount = 0
+int bearCount = 0
 
-f_fillcellcX(perfTablecX, 5, 3, mX_message, mX_col, paintmX)
+// 1. Active chart symbol
+if activeChartStatus == 1
+    array.push(activeSignals, "🟢 𝗟𝗢𝗡𝗚 : " + activeSymClean)
+    bullCount += 1
+else if activeChartStatus == -1
+    array.push(activeSignals, "🔴 𝗦𝗛𝗢𝗥𝗧 : " + activeSymClean)
+    bearCount += 1
+
+// 2. Universe symbols (skip if identical to active chart)
+if sig1 != 0 and f_cleanSym(u1) != activeSymClean
+    array.push(activeSignals, (sig1 == 1 ? "🟢 𝗟𝗢𝗡𝗚 : " : "🔴 𝗦𝗛𝗢𝗥𝗧 : ") + f_cleanSym(u1))
+    bullCount += (sig1 == 1 ? 1 : 0)
+    bearCount += (sig1 == -1 ? 1 : 0)
+
+if sig2 != 0 and f_cleanSym(u2) != activeSymClean
+    array.push(activeSignals, (sig2 == 1 ? "🟢 𝗟𝗢𝗡𝗚 : " : "🔴 𝗦𝗛𝗢𝗥𝗧 : ") + f_cleanSym(u2))
+    bullCount += (sig2 == 1 ? 1 : 0)
+    bearCount += (sig2 == -1 ? 1 : 0)
+
+if sig3 != 0 and f_cleanSym(u3) != activeSymClean
+    array.push(activeSignals, (sig3 == 1 ? "🟢 𝗟𝗢𝗡𝗚 : " : "🔴 𝗦𝗛𝗢𝗥𝗧 : ") + f_cleanSym(u3))
+    bullCount += (sig3 == 1 ? 1 : 0)
+    bearCount += (sig3 == -1 ? 1 : 0)
+
+if sig4 != 0 and f_cleanSym(u4) != activeSymClean
+    array.push(activeSignals, (sig4 == 1 ? "🟢 𝗟𝗢𝗡𝗚 : " : "🔴 𝗦𝗛𝗢𝗥𝗧 : ") + f_cleanSym(u4))
+    bullCount += (sig4 == 1 ? 1 : 0)
+    bearCount += (sig4 == -1 ? 1 : 0)
+
+if sig5 != 0 and f_cleanSym(u5) != activeSymClean
+    array.push(activeSignals, (sig5 == 1 ? "🟢 𝗟𝗢𝗡𝗚 : " : "🔴 𝗦𝗛𝗢𝗥𝗧 : ") + f_cleanSym(u5))
+    bullCount += (sig5 == 1 ? 1 : 0)
+    bearCount += (sig5 == -1 ? 1 : 0)
+
+if sig6 != 0 and f_cleanSym(u6) != activeSymClean
+    array.push(activeSignals, (sig6 == 1 ? "🟢 𝗟𝗢𝗡𝗚 : " : "🔴 𝗦𝗛𝗢𝗥𝗧 : ") + f_cleanSym(u6))
+    bullCount += (sig6 == 1 ? 1 : 0)
+    bearCount += (sig6 == -1 ? 1 : 0)
+
+// ── FORMAT MULTI-LINE SIGNAL DISPLAY ──────────────────────────────────────────
+string formattedSignalText = ""
+int totalSignals = array.size(activeSignals)
+
+if totalSignals > 0
+    for i = 0 to totalSignals - 1
+        string item = array.get(activeSignals, i)
+        if i == 0
+            formattedSignalText := item
+        else
+            if (i % signalsPerLine) == 0
+                formattedSignalText := formattedSignalText + "\n" + item
+            else
+                formattedSignalText := formattedSignalText + "   •   " + item
+
+// ── FINAL DISPLAY TEXT & COLOR RESOLUTION ──────────────────────────────────────
+string mX = totalSignals > 0 ? (formattedSignalText + "\n \n") : '𝗧𝗥𝗔𝗗𝗘 𝗪𝗛𝗔𝗧 𝗬𝗢𝗨 𝗦𝗘𝗘\n \n'
+color paintmX = totalSignals == 0 ? color.rgb(100, 105, 121) : (bullCount > 0 and bearCount == 0) ? #00c853 : (bearCount > 0 and bullCount == 0) ? #ff1744 : #ab47bc
+
+// ── TABLE CREATION & DYNAMIC CELL FORMATTING ──────────────────────────────────
+var table perfTablecX = table.new(position.middle_center, 6, 6, border_width = 6)
+
+f_fillcellcX(_tbl, _col, _row, _text, _tcol) =>
+    string dynamicSize = totalSignals > 2 ? size.small : size.normal
+    table.cell(_tbl, _col, _row, _text, bgcolor = color.new(cpr_colour, 100), text_color = _tcol, width = 60, text_size = dynamicSize)
+
+f_fillcellcX(perfTablecX, 5, 3, mX, paintmX)
 
 //===========-----------------------------------------------------------------------------------------------
 

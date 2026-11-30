@@ -11,7 +11,7 @@ Trade Lifecycle:
     3. INVALIDATION — SL hit before limit fills → cancel order
     4. TP PROGRESSION — Step-based trailing stop on TP1→TP2→TP3→TP4
     5. TRAILING STOP — Standard ATR-based trailing after activation
-    6. EMA TRAILING — Post-TP4, stop tracks max(TP3, EMA-32)
+    6. EMA TRAILING — Post-TP4, stop tracks max(TP3, active-trail-EMA)
     7. DIVERGENCE EXIT — Confirmed divergence exits (Bar 0 unconfirmed exit eliminated)
     8. EOD EXIT — Force close at end of day for intraday trades
 
@@ -20,8 +20,8 @@ Trailing Stop Progression (lines 2538-2585):
     TP2 hit → SL moves to TP1
     TP3 hit → SL moves to TP2
     TP4 hit → SL moves to TP3
-    Post-TP4 → SL = max(TP3, EMA-32)  [for longs]
-             → SL = min(TP3, EMA-32)  [for shorts]
+    Post-TP4 → SL = max(TP3, EMA-13 [high-vol] / EMA-32 [normal-vol])  [for longs]
+             → SL = min(TP3, EMA-13 [high-vol] / EMA-32 [normal-vol])  [for shorts]
 
 Exit Categories:
     - TP1, TP2, TP3, TP4: Exact pre-defined take profit levels
@@ -281,7 +281,9 @@ class TradeManager:
                bull_hidden_div: bool = False,
                bear_hidden_div: bool = False,
                is_session_last_bar: bool = False,
-               trail_range: Optional[float] = None) -> None:
+               trail_range: Optional[float] = None,
+               atr_value: Optional[float] = None,
+               atr_sma20: Optional[float] = None) -> None:
         """
         Update a trade's state with a new bar.
         
@@ -291,20 +293,29 @@ class TradeManager:
             trade: Trade to update
             bar: Current OHLC bar
             bar_index: Current bar index
-            med_ema: Medium EMA value (32-period on Typical Price)
-            long_ema: Long EMA value (55-period fLongEMA on Typical Price)
+            med_ema: Tight trailing EMA value (13-period fShortEMA on Typical Price — used in NORMAL/LOW vol regime for tight lock-in)
+            long_ema: Wide trailing EMA value (32-period fMedEMA on Typical Price — used in HIGH vol regime to avoid premature stop-out)
             bull_regular_div: Regular bullish divergence on current bar
             bear_regular_div: Regular bearish divergence on current bar
             bull_hidden_div: Hidden bullish divergence on current bar
             bear_hidden_div: Hidden bearish divergence on current bar
             is_session_last_bar: True if this is the last bar of the session
             trail_range: Trailing stop distance (ATR-based)
+            atr_value: Current ATR value
+            atr_sma20: 20-period SMA of ATR for volatility regime detection
         """
         if trade.is_closed:
             return
 
         is_long = trade.is_long
         is_div_trade = ("DIVERGENCE" in trade.name.upper()) or ("DIV" in trade.name.upper())
+
+        # Volatility Regime Detection for Core Trend Dynamic Dual-EMA Switcher (13 EMA / 32 EMA)
+        bar_range = bar.high - bar.low
+        is_high_vol = (atr_value > atr_sma20) if (atr_value is not None and atr_sma20 is not None) else ((bar_range > 1.5 * atr_value) if atr_value is not None else False)
+        # High Volatility -> 32 EMA (long_ema / fMedEMA) wide buffer avoids premature stop-out on volatile wicks
+        # Normal/Low Volatility -> 13 EMA (med_ema / fShortEMA) tight lock-in on calm, directional price action
+        core_trail_ema = long_ema if is_high_vol else (med_ema if med_ema is not None else long_ema)
 
         # ═══════════════════════════════════════════════════════
         # 1. LIMIT FILL DETECTION (lines 2523-2528)
@@ -355,8 +366,8 @@ class TradeManager:
                     trade.position_remaining = max(0.0, trade.position_remaining - 25.0)
                     # Divergence: At TP1 hit, SL stays as it is (risk preserved until price reaches between TP1 and TP2)
                 else:
-                    # Core Trend Stretch Runner: Check if long_ema (55 EMA) is positioned safely to trail beyond entry
-                    can_trail_ema = (long_ema is not None and long_ema > trade.entry_price and long_ema < bar.close) if is_long else (long_ema is not None and long_ema < trade.entry_price and long_ema > bar.close)
+                    # Core Trend Dynamic Dual-EMA (13 / 32 EMA) Switcher: Check if core_trail_ema is positioned safely to trail beyond entry
+                    can_trail_ema = (core_trail_ema is not None and core_trail_ema > trade.entry_price and core_trail_ema < bar.close) if is_long else (core_trail_ema is not None and core_trail_ema < trade.entry_price and core_trail_ema > bar.close)
                     if can_trail_ema:
                         # Book 50% profit + Move SL to Breakeven
                         trade.position_remaining = max(0.0, trade.position_remaining - 50.0)
@@ -385,16 +396,16 @@ class TradeManager:
                     trade.current_sl = trade.breakeven_level
                     trade.trailing_sl_activated = True
 
-        # ── Core Trend Dynamic long_ema (55 EMA) Trailing Ratchet Between TP1 & TP2 ──
-        if not is_div_trade and trade.tp1_triggered and not trade.tp2_triggered and long_ema is not None:
+        # ── Core Trend Dynamic Dual-EMA (13 / 32 EMA) Volatility Switcher Trailing Ratchet Between TP1 & TP2 ──
+        if not is_div_trade and trade.tp1_triggered and not trade.tp2_triggered and core_trail_ema is not None:
             if is_long:
-                if long_ema > trade.current_sl and long_ema < bar.close:
-                    trade.current_sl = round(long_ema, 2)
+                if core_trail_ema > trade.current_sl and core_trail_ema < bar.close:
+                    trade.current_sl = round(core_trail_ema, 2)
                     trade.trailing_sl_activated = True
                     trade.trailing_sl_level = trade.current_sl
             else:
-                if long_ema < trade.current_sl and long_ema > bar.close:
-                    trade.current_sl = round(long_ema, 2)
+                if core_trail_ema < trade.current_sl and core_trail_ema > bar.close:
+                    trade.current_sl = round(core_trail_ema, 2)
                     trade.trailing_sl_activated = True
                     trade.trailing_sl_level = trade.current_sl
 
@@ -519,12 +530,13 @@ class TradeManager:
         # ═══════════════════════════════════════════════════════
         # 6. EMA TRAILING (Post-TP4, lines 2617-2635)
         # ═══════════════════════════════════════════════════════
-        if trade.tp4_triggered and not trade.is_closed and med_ema is not None:
-            # Post-TP4: SL = max(TP3, EMA) for longs, min(TP3, EMA) for shorts
+        if trade.tp4_triggered and not trade.is_closed and core_trail_ema is not None:
+            # Post-TP4: SL = max(TP3, active-trail-EMA) for longs, min(TP3, active-trail-EMA) for shorts
+            # Active trailing EMA: 32 EMA (high-vol, wide buffer) / 13 EMA (normal-vol, tight lock-in)
             if is_long:
-                trade.current_sl = max(trade.tp3, med_ema)
+                trade.current_sl = max(trade.tp3, core_trail_ema)
             else:
-                trade.current_sl = min(trade.tp3, med_ema)
+                trade.current_sl = min(trade.tp3, core_trail_ema)
 
             trade.trailing_sl_level = trade.current_sl
             trade.trailing_sl_activated = False  # Standard trailing disabled
@@ -542,9 +554,9 @@ class TradeManager:
 
                 # Check if EMA advanced beyond TP3 (lines 2628-2632)
                 if is_long:
-                    is_ema_advanced = med_ema > trade.tp3
+                    is_ema_advanced = core_trail_ema > trade.tp3
                 else:
-                    is_ema_advanced = med_ema < trade.tp3
+                    is_ema_advanced = core_trail_ema < trade.tp3
 
                 if is_ema_advanced:
                     trade.ema_exit_triggered = True

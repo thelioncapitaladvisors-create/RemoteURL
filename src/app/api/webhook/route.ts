@@ -966,6 +966,8 @@ export async function POST(req: Request) {
         if (existingWl && existingWl.length > 0) {
           await supabaseAdmin.from('signals').update({
             metadata: cleanMeta,
+            status: 'WATCHLIST',
+            outcome: 'WATCHLIST',
             signal_ts: new Date().toISOString()
           }).eq('id', existingWl[0].id);
           console.log(`[SIEM][SCREENER_UPDATE] Updated WATCHLIST signal for ${symbol}`);
@@ -976,7 +978,7 @@ export async function POST(req: Request) {
             type: 'SCREENER SETUP',
             trigger: triggerName,
             status: 'WATCHLIST',
-            outcome: 'OPEN',
+            outcome: 'WATCHLIST',
             pricing_type: 'LIVE',
             signal_ts: new Date().toISOString(),
             metadata: cleanMeta

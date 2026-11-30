@@ -744,6 +744,40 @@ class TestTradeLifecycle(unittest.TestCase):
         self.assertAlmostEqual(trade.current_sl, 110.0, places=6,
                                 msg="SL must move to TP1 after TP2")
 
+    def test_dynamic_dual_ema_volatility_switcher(self):
+        """Verify Dynamic Dual-EMA Volatility Switcher: 32 EMA on High Vol (wide buffer), 13 EMA on Normal Vol (tight lock-in)."""
+        manager = TradeManager()
+        sig = StrategySignal(
+            name="LONG LIGHTNING", direction="LONG", entry_price=100.0,
+            stop_loss=95.0, tp1=110.0, tp2=120.0, tp3=130.0, tp4=140.0,
+            bar_index=0
+        )
+        trade = manager.create_trade(sig)
+
+        # Bar 1: Fill limit entry
+        manager.update(trade, OHLC(100.0, 101.0, 99.5, 100.5), bar_index=1)
+        self.assertTrue(trade.has_hit_entry)
+
+        # Bar 2: TP1 hit under NORMAL volatility (atr=2.0, atr_sma20=2.5 -> is_high_vol=False)
+        # med_ema=106.0, long_ema=104.0 -> selects med_ema (13 EMA = 106.0, normal-vol tight lock-in)
+        manager.update(
+            trade, OHLC(109.0, 111.0, 108.5, 110.5), bar_index=2,
+            med_ema=106.0, long_ema=104.0, atr_value=2.0, atr_sma20=2.5
+        )
+        self.assertTrue(trade.tp1_triggered)
+        self.assertEqual(trade.position_remaining, 50.0)
+        # Breakeven locked, and ratcheted to 13 EMA (106.0, normal-vol selection)
+        self.assertEqual(trade.current_sl, 106.0)
+
+        # Bar 3: Price advances under HIGH volatility (atr=3.5, atr_sma20=2.5 -> is_high_vol=True)
+        # med_ema=108.5, long_ema=112.0 -> selects long_ema (32 EMA = 112.0, high-vol wide buffer)
+        manager.update(
+            trade, OHLC(110.5, 114.0, 110.0, 113.5), bar_index=3,
+            med_ema=108.5, long_ema=112.0, atr_value=3.5, atr_sma20=2.5
+        )
+        # Dynamic switcher switched to 32 EMA (112.0) for high-vol — wide buffer avoids premature stop-out
+        self.assertEqual(trade.current_sl, 112.0)
+
     def test_tp4_moves_sl_to_tp3(self):
         """After TP4 hit, SL should be at TP3."""
         manager = TradeManager()
@@ -1513,7 +1547,7 @@ class TestV7IndicatorParity(unittest.TestCase):
         self.assertEqual(sig.stop_loss, expected_sl)
 
     def test_core_trend_signals_initial_sl_bar_extreme(self):
-        """Verify Option 2 (Pure Fixed 1.0 ATR Initial SL): Entry - 1.00 * ATR (Long) / Entry + 1.00 * ATR (Short)."""
+        """Verify Shallow 40% Entry and Midpoint-anchored SL (1.00*ATR) & TP1 (2.00*ATR) for Core Trend."""
         engine = StrategyEngine()
         b_long = OHLC(open=99.0, high=105.0, low=96.0, close=104.0)
         ctx_long = MarketContext(
@@ -1529,9 +1563,11 @@ class TestV7IndicatorParity(unittest.TestCase):
         )
         sigs_long = engine.evaluate(ctx_long)
         long_ext_rev = [s for s in sigs_long if s.name == "LONG EXTREME REVERSAL"][0]
-        # Option 2: entry (100.50) - 1.00 * atr (3.0) = 100.50 - 3.0 = 97.50
+        # Shallow 40% entry: High (105.0) - 0.40 * Range (9.0) = 101.40
+        self.assertEqual(long_ext_rev.entry_price, 101.40)
+        # Midpoint anchored SL: Midpoint (100.50) - 1.00 * atr (3.0) = 97.50
         self.assertEqual(long_ext_rev.stop_loss, 97.50)
-        # Pathway 1: entry (100.50) + 2.00 * atr (3.0) = 100.50 + 6.00 = 106.50 (2.00:1 Initial R:R)
+        # Midpoint anchored TP1: Midpoint (100.50) + 2.00 * atr (3.0) = 106.50 (2.00:1 Initial R:R)
         self.assertEqual(long_ext_rev.tp1, 106.50)
 
         engine_short = StrategyEngine()
@@ -1549,9 +1585,11 @@ class TestV7IndicatorParity(unittest.TestCase):
         )
         sigs_short = engine_short.evaluate(ctx_short)
         short_ext_rev = [s for s in sigs_short if s.name == "SHORT EXTREME REVERSAL"][0]
-        # Option 2: entry (102.50) + 1.00 * atr (4.0) = 102.50 + 4.0 = 106.50
+        # Shallow 40% entry: Low (98.0) + 0.40 * Range (9.0) = 101.60
+        self.assertEqual(short_ext_rev.entry_price, 101.60)
+        # Midpoint anchored SL: Midpoint (102.50) + 1.00 * atr (4.0) = 106.50
         self.assertEqual(short_ext_rev.stop_loss, 106.50)
-        # Pathway 1: entry (102.50) - 2.00 * atr (4.0) = 102.50 - 8.0 = 94.50 (2.00:1 Initial R:R)
+        # Midpoint anchored TP1: Midpoint (102.50) - 2.00 * atr (4.0) = 94.50 (2.00:1 Initial R:R)
         self.assertEqual(short_ext_rev.tp1, 94.50)
 
     def test_core_trend_pathway1_initial_rr_200(self):

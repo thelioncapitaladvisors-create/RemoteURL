@@ -420,9 +420,9 @@ class NSE100Scanner:
             for sig in strat_sigs:
                 if sig.name not in CANONICAL_EXECUTION_TRIGGERS:
                     continue
-                # Divergence signals are exempt from late-session cutoffs (full-session reversal capture)
-                is_div_sig = 'DIVERGENCE' in sig.name
-                if not entry_time_ok and not is_div_sig:
+                # Divergence & Reversal signals are exempt from late-session cutoffs (full-session reversal capture)
+                is_reversal_sig = 'DIVERGENCE' in sig.name or 'REVERSAL' in sig.name
+                if not entry_time_ok and not is_reversal_sig:
                     continue
                 signals.append({
                     'symbol': clean,

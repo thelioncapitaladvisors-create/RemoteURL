@@ -2898,7 +2898,7 @@ method divergence(Zigzag this, array<DivergenceObject> divergenceObjects, Zigzag
                         propLine = linePropertiesMap.get(divergenceType)
                         propLabel = labelPropertiesMap.get(divergenceType)
 
-                        pLine = line.new(lastPricePoint.time, lastPricePoint.price, pricePoint.time, pricePoint.price, xloc=xloc.bar_time, extend=propLine.extend, color=propLine.color, style=propLine.style, width=1, force_overlay=true)
+                        line pLine = na
                         line oLine = na
 
                         pLabel = label.new(pricePoint.time, pricePoint.price, text=priceLabelText, xloc=xloc.bar_time, yloc=propLabel.yloc, color=propLabel.color, style=propLabel.style, textcolor=propLabel.textcolor, size=propLabel.size, textalign=propLabel.textalign, tooltip=priceTooltipText, force_overlay=true)
@@ -2965,6 +2965,8 @@ float tp3AtrMultInput  = input.float(title = 'TP3 ATR Mult', defval = 6.5, step 
 float tp4AtrMultInput  = input.float(title = 'TP4 ATR Mult', defval = 8.0, step = 0.1, group = 'TAKE_PROFITS')
 
 float atrValue = ta.atr(atrLengthInput)
+float atrSma20 = ta.sma(atrValue, 20)
+bool isHighVol = atrValue > atrSma20 or (high - low) > 1.5 * atrValue
 
 int     showVisualsDaysInput        = input.int(defval = 15, title = 'Show Signals for Last X Days', group = 'TRADES')
 bool    showTPSLInput               = input.bool(defval = true, title = 'Display TP/SL', group = 'TRADES', inline = 'Display')
@@ -3186,16 +3188,35 @@ evaluateTradeProgress(Settings settings, TradeLogic trade, bool triggerTrail, fl
 
     // 3. TAKE PROFIT EVALUATIONS (ONLY run if trade is STILL ACTIVE and NOT stopped out)
     if not trade.isClosed and trade.hasHitEntry
+        bool isDivTrade = str.contains(trade.tradeDirection, 'DIVERGENCE')
+
         // TP1
         float tpLevel = trade.tp1Level
         if not trade.tp1Triggered and (isLong_ ? high >= tpLevel : low <= tpLevel)
             trade.tp1Triggered        := true
             justHitTP                 := true
-            trade.positionRemaining   -= settings.tp1ProfitRatio
-            profit += calculateProfit(settings, trade, trade.entryLevel, trade.tp1Level, settings.leverage, isLong_, settings.tp1ProfitRatio)
-            // At TP1 hit: SL stays as it is (risk preserved until price reaches between TP1 and TP2)
+            if isDivTrade
+                trade.positionRemaining   -= settings.tp1ProfitRatio
+                profit += calculateProfit(settings, trade, trade.entryLevel, trade.tp1Level, settings.leverage, isLong_, settings.tp1ProfitRatio)
+                // Divergence: At TP1 hit, SL stays as it is (risk preserved until price reaches between TP1 and TP2)
+            else
+                // Core Trend Dynamic Dual-EMA (32 / 55 EMA) Volatility Switcher: 32 EMA (High Vol) / 55 EMA (Normal Vol)
+                float coreTrailEMA = isHighVol ? fMedEMA : fLongEMA
+                bool canTrailEMA = isLong_ ? (not na(coreTrailEMA) and coreTrailEMA > trade.entryLevel and coreTrailEMA < close) : (not na(coreTrailEMA) and coreTrailEMA < trade.entryLevel and coreTrailEMA > close)
+                if canTrailEMA
+                    // Book 50% profit + Move SL to Breakeven
+                    trade.positionRemaining   -= 50.0
+                    profit += calculateProfit(settings, trade, trade.entryLevel, trade.tp1Level, settings.leverage, isLong_, 50.0)
+                    if settings.breakEvenEnabled
+                        trade.breakEvenAllowed := true
+                        trade.breakEvenLevel   := trade.entryLevel
+                        if isLong_ ? trade.slLevel < trade.breakEvenLevel : trade.slLevel > trade.breakEvenLevel
+                            trade.slLevel := trade.breakEvenLevel
+                            trade.trailingSLActivated := true
+                else
+                    trade.breakEvenAllowed := false
 
-        // ── 3.0 MIDPOINT TP1-TP2 BREAKEVEN: Move SL to Entry when price reaches 50% midpoint between TP1 and TP2 ──
+        // ── 3.0 MIDPOINT TP1-TP2 BREAKEVEN & STEP LOCK EVALUATION ──
         float midTP1TP2Level = (trade.tp1Level + trade.tp2Level) / 2.0
         bool midTP1TP2Reached = not trade.tp2Triggered and (isLong_ ? high >= midTP1TP2Level : low <= midTP1TP2Level)
         if midTP1TP2Reached and settings.breakEvenEnabled
@@ -3205,13 +3226,30 @@ evaluateTradeProgress(Settings settings, TradeLogic trade, bool triggerTrail, fl
                 trade.slLevel := trade.breakEvenLevel
                 trade.trailingSLActivated := true
 
+        // ── 3.1 CORE TREND DYNAMIC DUAL-EMA (32 / 55 EMA) VOLATILITY SWITCHER TRAILING RATCHET BETWEEN TP1 & TP2 ──
+        if not isDivTrade and trade.tp1Triggered and not trade.tp2Triggered
+            float activeCoreTrailEMA = isHighVol ? fMedEMA : fLongEMA
+            if isLong_
+                if not na(activeCoreTrailEMA) and activeCoreTrailEMA > trade.slLevel and activeCoreTrailEMA < close
+                    trade.slLevel := math.round_to_mintick(activeCoreTrailEMA)
+                    trade.trailingSLActivated := true
+            else
+                if not na(activeCoreTrailEMA) and activeCoreTrailEMA < trade.slLevel and activeCoreTrailEMA > close
+                    trade.slLevel := math.round_to_mintick(activeCoreTrailEMA)
+                    trade.trailingSLActivated := true
+
         // TP2
         tpLevel := trade.tp2Level
         if not trade.tp2Triggered and (isLong_ ? high >= tpLevel : low <= tpLevel)
             trade.tp2Triggered      := true
             justHitTP               := true
-            trade.positionRemaining -= settings.tp2ProfitRatio
-            profit += calculateProfit(settings, trade, trade.entryLevel, trade.tp2Level, settings.leverage, isLong_, settings.tp2ProfitRatio)
+            if isDivTrade
+                trade.positionRemaining -= settings.tp2ProfitRatio
+                profit += calculateProfit(settings, trade, trade.entryLevel, trade.tp2Level, settings.leverage, isLong_, settings.tp2ProfitRatio)
+            else
+                if trade.positionRemaining > 50.0
+                    trade.positionRemaining -= 50.0
+                    profit += calculateProfit(settings, trade, trade.entryLevel, trade.tp2Level, settings.leverage, isLong_, 50.0)
             if settings.breakEvenEnabled
                 trade.breakEvenAllowed := true
                 trade.breakEvenLevel   := trade.tp1Level
@@ -3516,36 +3554,46 @@ initializeTradeSession(Settings settings, string tradeDirection) =>
     settings.totalExchangeFees += entryFeesRatio * settings.initialCapital / 100
     trade.tradeDirection    := tradeDirection
     bool isDivTrade         = str.contains(tradeDirection, 'DIVERGENCE')
-    float confirmCandleMid  = math.round_to_mintick((high + low) / 2.0)
-    trade.entryLevel        := isDivTrade ? confirmCandleMid : trendLine
+    bool isLong             = str.contains(str.upper(tradeDirection), 'LONG')
+
+    // Signal Candle Midpoint & Shallow 40% Entry Mandate (Nov 30, 2026)
+    float candleRange       = high - low
+    float signalCandleMid   = math.round_to_mintick((high + low) / 2.0)
+    float shallow40Entry    = isLong ? math.round_to_mintick(high - 0.40 * candleRange) : math.round_to_mintick(low + 0.40 * candleRange)
+    trade.entryLevel        := isDivTrade ? signalCandleMid : shallow40Entry
 
     // User Mandate Nov 24, 2026: Trade is NEVER entered on confirmation candle itself. Entry strictly on future candles touching entryLevel!
     trade.hasHitEntry       := false
-    bool isLong = str.contains(str.upper(tradeDirection), 'LONG')
 
     // 🎯 Mandate Nov 26, 2026: Divergence Confirmation Candle Extreme SL (low - divSlDist for Long / high + divSlDist for Short)
     float avgCandleSize10 = ta.sma(high - low, 10)
     float divSlDist       = 0.5 * avgCandleSize10
 
+    // Reference level: Core Trend SL & TP extend strictly from 50% Midpoint (signalCandleMid)
+    float refMidLevel     = signalCandleMid
+
     // Initial Stop Loss (SL) & Dynamic ATR TP/SL Levels
     if isDivTrade
         trade.slLevel := isLong ? math.round_to_mintick(low - divSlDist) : math.round_to_mintick(high + divSlDist)
     else
-        // Option B (Structural Candle Extreme): Anchor initial SL to Signal Bar Extreme
-        trade.slLevel  := isLong ? math.round_to_mintick(low - 0.50 * atrValue)
-                                 : math.round_to_mintick(high + 0.50 * atrValue)
+        // Core Trend: Initial SL anchored strictly to 50% Midpoint ± 1.00 * ATR
+        trade.slLevel  := isLong ? math.round_to_mintick(refMidLevel - slAtrMultInput * atrValue)
+                                 : math.round_to_mintick(refMidLevel + slAtrMultInput * atrValue)
 
-    trade.tp1Level := isLong ? math.round_to_mintick(trade.entryLevel + tp1AtrMultInput * atrValue)
-                             : math.round_to_mintick(trade.entryLevel - tp1AtrMultInput * atrValue)
+    // Take Profit Levels: Core Trend & Divergence (2.0, 3.5, 5.0, 7.0 ATR extended from 50% Midpoint)
+    float effTp1Mult = isDivTrade ? divTp1AtrMultInput : tp1AtrMultInput
+    float effTp2Mult = isDivTrade ? divTp2AtrMultInput : tp2AtrMultInput
+    float effTp3Mult = isDivTrade ? divTp3AtrMultInput : tp3AtrMultInput
+    float effTp4Mult = isDivTrade ? divTp4AtrMultInput : tp4AtrMultInput
 
-    trade.tp2Level := isLong ? math.round_to_mintick(trade.entryLevel + tp2AtrMultInput * atrValue)
-                             : math.round_to_mintick(trade.entryLevel - tp2AtrMultInput * atrValue)
-
-    trade.tp3Level := isLong ? math.round_to_mintick(trade.entryLevel + tp3AtrMultInput * atrValue)
-                             : math.round_to_mintick(trade.entryLevel - tp3AtrMultInput * atrValue)
-
-    trade.tp4Level := isLong ? math.round_to_mintick(trade.entryLevel + tp4AtrMultInput * atrValue)
-                             : math.round_to_mintick(trade.entryLevel - tp4AtrMultInput * atrValue)
+    trade.tp1Level := isLong ? math.round_to_mintick(refMidLevel + effTp1Mult * atrValue)
+                             : math.round_to_mintick(refMidLevel - effTp1Mult * atrValue)
+    trade.tp2Level := isLong ? math.round_to_mintick(refMidLevel + effTp2Mult * atrValue)
+                             : math.round_to_mintick(refMidLevel - effTp2Mult * atrValue)
+    trade.tp3Level := isLong ? math.round_to_mintick(refMidLevel + effTp3Mult * atrValue)
+                             : math.round_to_mintick(refMidLevel - effTp3Mult * atrValue)
+    trade.tp4Level := isLong ? math.round_to_mintick(refMidLevel + effTp4Mult * atrValue)
+                             : math.round_to_mintick(refMidLevel - effTp4Mult * atrValue)
 
     trade.breakEvenLevel    := trade.entryLevel
     trade.startBarIndex     := bar_index
@@ -4044,13 +4092,18 @@ string valStr       = str.tostring(VAL, format.mintick)
 string vaWidthStr   = str.tostring(vaWidth, format.mintick)
 
 if Fire_Alert and enable_alerts
-    bool isFireDiv   = str.contains(fireActiveSignal, 'DIVERGENCE')
-    float fireAvg10  = ta.sma(high - low, 10)
-    float fireSlDist = 0.5 * fireAvg10
-    float fireEntry  = isFireDiv ? math.round_to_mintick((high + low) / 2.0) : trendLine
-    float fireSl     = isFireDiv ? (isFireLong ? math.round_to_mintick(low - fireSlDist) : math.round_to_mintick(high + fireSlDist)) : (isFireLong ? math.round_to_mintick(low - 0.50 * atrValue) : math.round_to_mintick(high + 0.50 * atrValue))
-    float fireTp     = isFireLong ? math.round_to_mintick(fireEntry + tp1AtrMultInput * atrValue) : math.round_to_mintick(fireEntry - tp1AtrMultInput * atrValue)
-    string fireStatus = isFireDiv ? "ACTIVE LIMIT" : "OPEN"
+    bool isFireDiv       = str.contains(fireActiveSignal, 'DIVERGENCE')
+    float fireAvg10      = ta.sma(high - low, 10)
+    float fireSlDist     = 0.5 * fireAvg10
+    float fireRng        = high - low
+    float fireMid        = math.round_to_mintick((high + low) / 2.0)
+    float fireShallow40  = isFireLong ? math.round_to_mintick(high - 0.40 * fireRng) : math.round_to_mintick(low + 0.40 * fireRng)
+    float fireEntry      = isFireDiv ? fireMid : fireShallow40
+    float fireRefMid     = fireMid
+    float fireSl         = isFireDiv ? (isFireLong ? math.round_to_mintick(low - fireSlDist) : math.round_to_mintick(high + fireSlDist)) : (isFireLong ? math.round_to_mintick(fireRefMid - slAtrMultInput * atrValue) : math.round_to_mintick(fireRefMid + slAtrMultInput * atrValue))
+    float fireTpMult     = isFireDiv ? divTp1AtrMultInput : tp1AtrMultInput
+    float fireTp         = isFireLong ? math.round_to_mintick(fireRefMid + fireTpMult * atrValue) : math.round_to_mintick(fireRefMid - fireTpMult * atrValue)
+    string fireStatus    = isFireDiv ? "ACTIVE LIMIT" : "OPEN"
     string _firePay = '{' + str.format(
          '"trigger":"FireAlert","secret":"{0}","symbol":"{1}","type":"{2}","status":"' + fireStatus + '","entryPrice":"{3}","slLevel":"{4}","tpLevel":"{5}","zone":"{6}","opening_bias":"{7}","day_type":"{8}","dayType":"{7}","marketType":"{8}","tradeMessage":"{9}","entryTime":"{10}","fire_zone":"{11}","is_ncpr":{12},"is_inside_cpr":{13},"dtc":"{14}","dbc":"{15}","prev_range":"{16}","cpr_width":"{17}","is_nva":{18},"is_rejection":{19},"is_continuation":{20},"c1":"{21}","vah":"{22}","val":"{23}","va_width":"{24}"',
          webhook_secret, syminfo.ticker, fireActiveSignal, 

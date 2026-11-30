@@ -539,9 +539,26 @@ const getCategory = (sym: string): string => {
     return 'STOCKS';
 };
 
+const isWatchlistSignal = (s?: Signal | null): boolean => {
+    if (!s) return false;
+    const st = (s.status || '').toUpperCase();
+    const typ = (s.type || '').toUpperCase();
+    const out = (s.outcome || '').toUpperCase();
+    if (st === 'WATCHLIST' || typ === 'SCREENER SETUP' || out === 'WATCHLIST') return true;
+    let meta = s.metadata || {};
+    if (typeof meta === 'string') { try { meta = JSON.parse(meta); } catch(e) { meta = {}; } }
+    if (meta.is_watchlist === true || meta.source_feed === 'TradingView_Screener') {
+        const trig = (s.trigger || '').toUpperCase();
+        const hasStrategyTrigger = ['MISSILE', 'SCALP', 'LIGHTNING', 'DIVERGENCE', 'EXTREME', 'REVERSAL', 'VIRGIN', 'FIRE', 'SWING'].some(k => typ.includes(k) || trig.includes(k));
+        if (!hasStrategyTrigger) return true;
+    }
+    return false;
+};
+
 // ── Canonical resolveOutcome (Single Source of Truth) ──────────────────────────
 function resolveOutcome(s?: Signal | null): 'WIN' | 'LOSS' | 'BREAKEVEN' | 'OPEN' | 'CANCELLED' {
     if (!s) return 'OPEN';
+    if (isWatchlistSignal(s)) return 'CANCELLED';
     const st = (s.status  || '').toUpperCase();
     const o  = (s.outcome || '').toUpperCase();
     
@@ -5299,7 +5316,7 @@ function MobileScreensaver() {
   };
 
   const isExecutedTrade = (s: Signal): boolean => {
-      if (!s) return false;
+      if (!s || isWatchlistSignal(s)) return false;
       let meta = s.metadata || {};
       if (typeof meta === 'string') { try { meta = JSON.parse(meta); } catch(e) {} }
       const st = (s.status || '').toUpperCase();
@@ -5315,6 +5332,7 @@ function MobileScreensaver() {
   };
 
   const isActiveLimit = (s: Signal, isToday: boolean): boolean => {
+      if (!s || isWatchlistSignal(s)) return false;
       if (isExecutedTrade(s)) return true; // It's executed
       const market = getMarketCategory(s.symbol || '');
       const currentNow = new Date();
@@ -6213,20 +6231,24 @@ function MobileScreensaver() {
 
   const dhanActiveSignals = useMemo(() => {
     return dhanBlackboxSignals.filter(s => {
+      if (isWatchlistSignal(s)) return false;
       if (resolveOutcome(s) !== 'OPEN') return false;
-      if (!isDhanSignalMarketOpen(s)) return false;
       const ts = new Date(s.signal_ts || s.created_at || '').getTime();
       if (isNaN(ts) || ts < startOfToday) return false;
       let meta = s.metadata || {};
       if (typeof meta === 'string') { try { meta = JSON.parse(meta); } catch(e) {} }
       const isLiveTrade = (s.status || '').toUpperCase().includes('TRADE ACTIVE') || (s.status || '').includes('⚡') || Boolean(meta.real_entry_time) || s.trigger === 'TradeFill';
-      if (!isLiveTrade && !isActiveLimit(s, true)) return false;
+      if (!isLiveTrade) {
+        if (!isDhanSignalMarketOpen(s)) return false;
+        if (!isActiveLimit(s, true)) return false;
+      }
       return true;
     });
   }, [dhanBlackboxSignals, startOfToday, isDhanSignalMarketOpen, isActiveLimit]);
 
   const dhanActiveLimitsCount = useMemo(() => {
     return dhanActiveSignals.filter(s => {
+      if (isWatchlistSignal(s)) return false;
       let meta = s.metadata || {};
       if (typeof meta === 'string') { try { meta = JSON.parse(meta); } catch(e) {} }
       const st = (s.status || '').toUpperCase();
@@ -6237,6 +6259,7 @@ function MobileScreensaver() {
 
   const dhanLiveTradesCount = useMemo(() => {
     return dhanActiveSignals.filter(s => {
+      if (isWatchlistSignal(s)) return false;
       let meta = s.metadata || {};
       if (typeof meta === 'string') { try { meta = JSON.parse(meta); } catch(e) {} }
       const st = (s.status || '').toUpperCase();
@@ -6247,6 +6270,7 @@ function MobileScreensaver() {
 
   const dhanTodaySignals = useMemo(() => {
     return dhanBlackboxSignals.filter(s => {
+      if (isWatchlistSignal(s)) return false;
       const ts = new Date(s.signal_ts || s.created_at || '').getTime();
       return !isNaN(ts) && ts >= startOfToday;
     });
@@ -6742,7 +6766,7 @@ function MobileScreensaver() {
         outUpper.includes('CLOSE');
 
       let tradeLifecycle: 'ACTIVE LIMIT' | 'LIVE' | 'CLOSED' | 'WATCHLIST' = 'CLOSED';
-      if (stUpper === 'WATCHLIST' || (s.type || '').toUpperCase() === 'SCREENER SETUP') {
+      if (stUpper === 'WATCHLIST' || (s.type || '').toUpperCase() === 'SCREENER SETUP' || outUpper === 'WATCHLIST' || isWatchlistSignal(s)) {
         tradeLifecycle = 'WATCHLIST';
       } else if (isClosedTrade) {
         tradeLifecycle = 'CLOSED';
@@ -11308,6 +11332,7 @@ function MobileScreensaver() {
 
     const baseLogs = isBlackBox
       ? dhanBlackboxSignals.filter(s => {
+          if (isWatchlistSignal(s)) return false;
           const o = resolveOutcome(s);
           if (o === 'CANCELLED') return false;
           const ts = new Date(s.signal_ts || s.created_at || '').getTime();
@@ -11321,6 +11346,7 @@ function MobileScreensaver() {
           return isSignalActiveForMarket(s, now) || ts >= startOfToday;
         })
       : uniqueSignals.filter(s => {
+          if (isWatchlistSignal(s)) return false;
           if (!s.created_at) return false;
           const createdAt = new Date(s.created_at);
           if (isNaN(createdAt.getTime())) return false;
@@ -12881,8 +12907,11 @@ function MobileScreensaver() {
                             const meta = s.metadata && typeof s.metadata === 'object' ? s.metadata : {};
                             if (src !== 'blackbox_dhan' && meta.source_feed !== 'DhanHQ') return false;
                             if (resolveOutcome(s) !== 'OPEN') return false;
-                            if (!isDhanSignalMarketOpen(s)) return false;
                             const isToday = isSignalActiveForMarket(s, now);
+                            if (!isExecutedTrade(s)) {
+                                if (!isDhanSignalMarketOpen(s)) return false;
+                                return isActiveLimit(s, isToday);
+                            }
                             const ts = new Date(s.signal_ts || s.created_at || '').getTime();
                             return !isNaN(ts) && ts >= startOfToday && isToday;
                         });
@@ -14906,13 +14935,12 @@ function MobileScreensaver() {
                             const dhanDistBase = dhanBlackboxSignals.filter(s => {
                               const o = resolveOutcome(s);
                               if (o === 'WIN' || o === 'LOSS' || o === 'BREAKEVEN') return true;
+                              let meta = s.metadata || {};
+                              if (typeof meta === 'string') { try { meta = JSON.parse(meta); } catch(e) {} }
+                              const isExecuted = (s.status || '').toUpperCase().includes('TRADE ACTIVE') || (s.status || '').includes('⚡') || Boolean(meta.real_entry_time) || s.trigger === 'TradeFill';
+                              if (isExecuted && (s.exit_price != null || meta.exact_pct != null || meta.exact_pts != null)) return true;
                               const marketOpen = isDhanSignalMarketOpen(s);
-                              if (!marketOpen && (o === 'OPEN' || (s.status || '').toUpperCase().includes('ACTIVE'))) {
-                                let meta = s.metadata || {};
-                                if (typeof meta === 'string') { try { meta = JSON.parse(meta); } catch(e) {} }
-                                const isExecuted = (s.status || '').toUpperCase().includes('TRADE ACTIVE') || (s.status || '').includes('⚡') || Boolean(meta.real_entry_time) || s.trigger === 'TradeFill';
-                                return isExecuted;
-                              }
+                              if (!marketOpen && isExecuted) return true;
                               return false;
                             });
 
@@ -15631,6 +15659,7 @@ function MobileScreensaver() {
 
                         const baseAlertLogs = isBlackBox
                           ? dhanBlackboxSignals.filter(s => {
+                              if (isWatchlistSignal(s)) return false;
                               const o = resolveOutcome(s);
                               if (o === 'CANCELLED') return false;
                               const ts = new Date(s.signal_ts || s.created_at || '').getTime();
@@ -15644,6 +15673,7 @@ function MobileScreensaver() {
                               return isSignalActiveForMarket(s, now) || ts >= startOfToday;
                             })
                           : uniqueSignals.filter(s => {
+                              if (isWatchlistSignal(s)) return false;
                               if (!s.created_at) return false;
                               const createdAt = new Date(s.created_at);
                               if (isNaN(createdAt.getTime())) return false;
@@ -15672,6 +15702,7 @@ function MobileScreensaver() {
 
                         if (isBlackBox) {
                           activeLimitCount = marketFilteredLogs.filter(s => {
+                            if (isWatchlistSignal(s)) return false;
                             if (!isDhanSignalMarketOpen(s)) return false;
                             const o = resolveOutcome(s);
                             const st = (s.status || '').toUpperCase();
@@ -15682,6 +15713,7 @@ function MobileScreensaver() {
                           }).length;
 
                           liveCount = marketFilteredLogs.filter(s => {
+                            if (isWatchlistSignal(s)) return false;
                             if (!isDhanSignalMarketOpen(s)) return false;
                             const o = resolveOutcome(s);
                             const st = (s.status || '').toUpperCase();
@@ -15720,7 +15752,7 @@ function MobileScreensaver() {
                             return false;
                           }).length;
                         } else {
-                          activeLimitCount = marketFilteredLogs.filter(s => resolveOutcome(s) === 'OPEN' && !s.updated_at).length;
+                          activeLimitCount = marketFilteredLogs.filter(s => !isWatchlistSignal(s) && resolveOutcome(s) === 'OPEN' && !s.updated_at).length;
                           liveCount = marketFilteredLogs.filter(s => resolveOutcome(s) === 'OPEN' && !!s.updated_at).length;
                           winCountDash = marketFilteredLogs.filter(s => resolveOutcome(s) === 'WIN').length;
                           lossCountDash = marketFilteredLogs.filter(s => resolveOutcome(s) === 'LOSS').length;

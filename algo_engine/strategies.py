@@ -811,14 +811,17 @@ class StrategyEngine:
             self._last_signal_bar[name] = ctx.bar_index
 
             is_long = name.startswith("LONG")
-            sig_entry = entry_price
+            bar_rng = bar.high - bar.low
+            mid_point = round((bar.high + bar.low) / 2.0, 2)
+            shallow_40_entry = round(bar.high - 0.40 * bar_rng, 2) if is_long else round(bar.low + 0.40 * bar_rng, 2)
+            sig_entry = shallow_40_entry
             if name == "LONG VIRGIN CPR" and matching_buy_z:
                 sig_entry = matching_buy_z.top
             elif name == "SHORT VIRGIN CPR" and matching_sell_z:
                 sig_entry = matching_sell_z.bottom
             elif "DIVERGENCE" in name:
                 # User Mandate Nov 24, 2026: Divergence signal entry level is mid of confirmation candle
-                sig_entry = round((bar.high + bar.low) / 2.0, 2)
+                sig_entry = mid_point
 
             # Confluence Qualification (Orthogonal Trend + Structural Divergence Confluence)
             is_confluence = False
@@ -888,15 +891,15 @@ class StrategyEngine:
         """
         Build a StrategySignal with computed SL/TP levels.
         
-        Mandate Parity (Nov 26, 2026):
+        Mandate Parity (Nov 30, 2026):
             - Divergence: Midpoint confirmation entry, Initial SL anchored to Confirmation Candle Extreme ± 0.5 * AvgCandleSize10.
-            - Core Trend Signals (Missile, Scalp, Lightning, Ext Rev): Option B (Structural Candle Extreme):
-                Long:  Low_signal - 0.50 * ATR
-                Short: High_signal + 0.50 * ATR
-            - TP1 = entry ± tp1AtrMultInput * atrValue    (1.25)
-            - TP2 = entry ± tp2AtrMultInput * atrValue    (2.5)
-            - TP3 = entry ± tp3AtrMultInput * atrValue    (4.0)
-            - TP4 = entry ± tp4AtrMultInput * atrValue    (6.0)
+            - Core Trend Signals (Missile, Scalp, Lightning, Ext Rev): Shallow 40% Entry, with Initial SL and TP1-TP4 extending from 50% Midpoint:
+                Long Entry:  High - 0.40 * Range
+                Short Entry: Low + 0.40 * Range
+                Long Initial SL: Midpoint - 1.00 * ATR
+                Short Initial SL: Midpoint + 1.00 * ATR
+                Long TP1-TP4: Midpoint + [2.00, 3.50, 5.00, 7.00] * ATR
+                Short TP1-TP4: Midpoint - [2.00, 3.50, 5.00, 7.00] * ATR
         """
         cfg = self.config
         direction = "LONG" if is_long else "SHORT"
@@ -919,19 +922,21 @@ class StrategyEngine:
                 tp3 = round(entry_price - cfg.div_tp3_atr_mult * atr_val, 2)
                 tp4 = round(entry_price - cfg.div_tp4_atr_mult * atr_val, 2)
         elif is_long:
-            # Option 2: Pure Fixed 1.0 ATR Initial SL (Entry - 1.00 * ATR)
-            sl  = round(entry_price - cfg.sl_atr_mult * atr_val, 2)
-            tp1 = round(entry_price + cfg.tp1_atr_mult * atr_val, 2)
-            tp2 = round(entry_price + cfg.tp2_atr_mult * atr_val, 2)
-            tp3 = round(entry_price + cfg.tp3_atr_mult * atr_val, 2)
-            tp4 = round(entry_price + cfg.tp4_atr_mult * atr_val, 2)
+            # Core Trend: SL and TP extend strictly from 50% Midpoint of signal bar
+            ref_mid = round((bar_high + bar_low) / 2.0, 2) if (bar_high > 0 and bar_low > 0) else entry_price
+            sl  = round(ref_mid - cfg.sl_atr_mult * atr_val, 2)
+            tp1 = round(ref_mid + cfg.tp1_atr_mult * atr_val, 2)
+            tp2 = round(ref_mid + cfg.tp2_atr_mult * atr_val, 2)
+            tp3 = round(ref_mid + cfg.tp3_atr_mult * atr_val, 2)
+            tp4 = round(ref_mid + cfg.tp4_atr_mult * atr_val, 2)
         else:
-            # Option 2: Pure Fixed 1.0 ATR Initial SL (Entry + 1.00 * ATR)
-            sl  = round(entry_price + cfg.sl_atr_mult * atr_val, 2)
-            tp1 = round(entry_price - cfg.tp1_atr_mult * atr_val, 2)
-            tp2 = round(entry_price - cfg.tp2_atr_mult * atr_val, 2)
-            tp3 = round(entry_price - cfg.tp3_atr_mult * atr_val, 2)
-            tp4 = round(entry_price - cfg.tp4_atr_mult * atr_val, 2)
+            # Core Trend: SL and TP extend strictly from 50% Midpoint of signal bar
+            ref_mid = round((bar_high + bar_low) / 2.0, 2) if (bar_high > 0 and bar_low > 0) else entry_price
+            sl  = round(ref_mid + cfg.sl_atr_mult * atr_val, 2)
+            tp1 = round(ref_mid - cfg.tp1_atr_mult * atr_val, 2)
+            tp2 = round(ref_mid - cfg.tp2_atr_mult * atr_val, 2)
+            tp3 = round(ref_mid - cfg.tp3_atr_mult * atr_val, 2)
+            tp4 = round(ref_mid - cfg.tp4_atr_mult * atr_val, 2)
 
         return StrategySignal(
             name=name,

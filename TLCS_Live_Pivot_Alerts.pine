@@ -545,8 +545,25 @@ twilightr3= (minus >= plus) and (fPivotPDEMAF <= fPivotPDEMAS) and (m0 <= m10) ?
 
 AdxCol2 = (plus >= minus) and (fPivotPDEMAF >= fPivotPDEMAS) and (m0 >= m10) ? color.rgb(25, 139, 84) : (minus >= plus) and (fPivotPDEMAF <= fPivotPDEMAS) and (m0 <= m10) ? color.maroon : (fShortEMA >= fMedEMA ? color.rgb(25, 139, 84) : color.maroon)
 
-plot(fMedEMA, title = 'PEMAMed', style = plot.style_line, color = color.new(AdxCol1, twilightr2), linewidth = 2)
-plot(fShortEMA, title = 'PEMASlow', style = plot.style_line, color = color.new(AdxCol, twilightr2), linewidth = 1)
+// ── Persistent trailing-state sentinels (updated each bar at processTradeArray call site below) ──
+var bool _emaTrailActive = false
+var bool _emaTrailLong   = false
+var bool _emaHighVolBit  = false
+color _emaTrailColor     = _emaTrailLong ? #00E676 : #FF5252
+
+// fMedEMA (32 EMA) — slow EMA width=2:
+//   • Solid (normal resting): width=2, original teal/maroon color
+//   • Dotted circles (active trailing SL in normal/low-vol): width=2, vivid green/red
+bool _isMedTrailing  = _emaTrailActive and _emaHighVolBit          // 32 EMA trails in HIGH vol regime (wide buffer avoids premature stop-out)
+plot(_isMedTrailing ? na : fMedEMA, title = 'PEMAMed',               style = plot.style_line,    color = color.new(AdxCol1, twilightr2), linewidth = 2)
+plot(_isMedTrailing ? fMedEMA : na, title = 'PEMAMed (Trailing SL)', style = plot.style_circles, color = _emaTrailColor,                 linewidth = 2)
+
+// fShortEMA (13 EMA) — fast EMA width=1:
+//   • Solid (normal resting): width=1, original green/red color
+//   • Dotted circles (active trailing SL in NORMAL/LOW vol): width=2, vivid green/red
+bool _isFastTrailing = _emaTrailActive and not _emaHighVolBit       // 13 EMA trails in NORMAL vol regime (tight lock-in on calm price action)
+plot(_isFastTrailing ? na : fShortEMA, title = 'PEMASlow',               style = plot.style_line,    color = color.new(AdxCol, twilightr2), linewidth = 1)
+plot(_isFastTrailing ? fShortEMA : na, title = 'PEMASlow (Trailing SL)', style = plot.style_circles, color = _emaTrailColor,                 linewidth = 2)
 
 
 //====================================
@@ -2877,11 +2894,11 @@ method divergence(Zigzag this, array<DivergenceObject> divergenceObjects, Zigzag
                         propLine = linePropertiesMap.get(divergenceType)
                         propLabel = labelPropertiesMap.get(divergenceType)
 
-                        pLine = line.new(lastPricePoint.time, lastPricePoint.price, pricePoint.time, pricePoint.price, xloc=xloc.bar_time, extend=propLine.extend, color=propLine.color, style=propLine.style, width=1, force_overlay=true)
-                        oLine = line.new(llastOscillatorPoint.time, llastOscillatorPoint.price, oscillatorPoint.time, oscillatorPoint.price, xloc=xloc.bar_time, extend=propLine.extend, color=propLine.color, style=propLine.style, width=1, force_overlay=false)
+                        line pLine = na
+                        line oLine = na
 
                         pLabel = label.new(pricePoint.time, pricePoint.price, text=priceLabelText, xloc=xloc.bar_time, yloc=propLabel.yloc, color=propLabel.color, style=propLabel.style, textcolor=propLabel.textcolor, size=propLabel.size, textalign=propLabel.textalign, tooltip=priceTooltipText, force_overlay=true)
-                        oLabel = label.new(oscillatorPoint.time, oscillatorPoint.price, text=priceLabelText, xloc=xloc.bar_time, yloc=propLabel.yloc, color=propLabel.color, style=propLabel.style, textcolor=propLabel.textcolor, size=propLabel.size, textalign=propLabel.textalign, tooltip=priceTooltipText, force_overlay=false)
+                        label oLabel = na
                         
                         if allowedDivergenceTypes.get(divergenceType)
                             alert('Alert : ' + priceTooltipText, alert.freq_once_per_bar_close)
@@ -2950,6 +2967,9 @@ float divTp3AtrMultInput = input.float(title = 'Div TP3 ATR Mult', defval = 5.0,
 float divTp4AtrMultInput = input.float(title = 'Div TP4 ATR Mult', defval = 7.0, step = 0.1, group = 'TAKE_PROFITS')
 
 float atrValue = ta.atr(atrLengthInput)
+float atrSma20 = ta.sma(atrValue, 20)
+bool isHighVol = atrValue > atrSma20 or (high - low) > 1.5 * atrValue
+
 
 int     showVisualsDaysInput        = input.int(defval = 15, title = 'Show Signals for Last X Days', group = 'TRADES')
 bool    showTPSLInput               = input.bool(defval = true, title = 'Display TP/SL', group = 'TRADES', inline = 'Display')
@@ -3183,8 +3203,9 @@ evaluateTradeProgress(Settings settings, TradeLogic trade, bool triggerTrail, fl
                 profit += calculateProfit(settings, trade, trade.entryLevel, trade.tp1Level, settings.leverage, isLong_, settings.tp1ProfitRatio)
                 // Divergence: At TP1 hit, SL stays as it is (risk preserved until price reaches between TP1 and TP2)
             else
-                // Core Trend Stretch Runner: Check if fLongEMA is positioned safely to trail beyond entry
-                bool canTrailEMA = isLong_ ? (not na(fLongEMA) and fLongEMA > trade.entryLevel and fLongEMA < close) : (not na(fLongEMA) and fLongEMA < trade.entryLevel and fLongEMA > close)
+                // Core Trend Dynamic Dual-EMA (13 / 32 EMA) Volatility Switcher: 13 EMA (High Vol) / 32 EMA (Normal Vol)
+                float coreTrailEMA = isHighVol ? fMedEMA : fShortEMA
+                bool canTrailEMA = isLong_ ? (not na(coreTrailEMA) and coreTrailEMA > trade.entryLevel and coreTrailEMA < close) : (not na(coreTrailEMA) and coreTrailEMA < trade.entryLevel and coreTrailEMA > close)
                 if canTrailEMA
                     // Book 50% profit + Move SL to Breakeven
                     trade.positionRemaining   -= 50.0
@@ -3210,15 +3231,16 @@ evaluateTradeProgress(Settings settings, TradeLogic trade, bool triggerTrail, fl
                 trade.slLevel := trade.breakEvenLevel
                 trade.trailingSLActivated := true
 
-        // ── 3.1 CORE TREND DYNAMIC fLongEMA (55 EMA) TRAILING RATCHET BETWEEN TP1 & TP2 ──
+        // ── 3.1 CORE TREND DYNAMIC DUAL-EMA (13 / 32 EMA) VOLATILITY SWITCHER TRAILING RATCHET BETWEEN TP1 & TP2 ──
         if not isDivTrade and trade.tp1Triggered and not trade.tp2Triggered
+            float activeCoreTrailEMA = isHighVol ? fMedEMA : fShortEMA
             if isLong_
-                if not na(fLongEMA) and fLongEMA > trade.slLevel and fLongEMA < close
-                    trade.slLevel := math.round_to_mintick(fLongEMA)
+                if not na(activeCoreTrailEMA) and activeCoreTrailEMA > trade.slLevel and activeCoreTrailEMA < close
+                    trade.slLevel := math.round_to_mintick(activeCoreTrailEMA)
                     trade.trailingSLActivated := true
             else
-                if not na(fLongEMA) and fLongEMA < trade.slLevel and fLongEMA > close
-                    trade.slLevel := math.round_to_mintick(fLongEMA)
+                if not na(activeCoreTrailEMA) and activeCoreTrailEMA < trade.slLevel and activeCoreTrailEMA > close
+                    trade.slLevel := math.round_to_mintick(activeCoreTrailEMA)
                     trade.trailingSLActivated := true
 
         // TP2
@@ -3546,39 +3568,46 @@ initializeTradeSession(Settings settings, string tradeDirection) =>
     settings.totalExchangeFees += entryFeesRatio * settings.initialCapital / 100
     trade.tradeDirection    := tradeDirection
     bool isDivTrade         = str.contains(tradeDirection, 'DIVERGENCE')
-    float confirmCandleMid  = math.round_to_mintick((high + low) / 2.0)
-    trade.entryLevel        := isDivTrade ? confirmCandleMid : trendLine
+    bool isLong             = str.contains(str.upper(tradeDirection), 'LONG')
+
+    // Signal Candle Midpoint & Shallow 40% Entry Mandate (Nov 30, 2026)
+    float candleRange       = high - low
+    float signalCandleMid   = math.round_to_mintick((high + low) / 2.0)
+    float shallow40Entry    = isLong ? math.round_to_mintick(high - 0.40 * candleRange) : math.round_to_mintick(low + 0.40 * candleRange)
+    trade.entryLevel        := isDivTrade ? signalCandleMid : shallow40Entry
 
     // User Mandate Nov 24, 2026: Trade is NEVER entered on confirmation candle itself. Entry strictly on future candles touching entryLevel!
     trade.hasHitEntry       := false
-    bool isLong = str.contains(str.upper(tradeDirection), 'LONG')
 
     // 🎯 Mandate Nov 26, 2026: Divergence Confirmation Candle Extreme SL (low - divSlDist for Long / high + divSlDist for Short)
     float avgCandleSize10 = ta.sma(high - low, 10)
     float divSlDist       = 0.5 * avgCandleSize10
 
+    // Reference level: Core Trend SL & TP extend strictly from 50% Midpoint (signalCandleMid)
+    float refMidLevel     = signalCandleMid
+
     // Initial Stop Loss (SL) & Dynamic ATR TP/SL Levels
     if isDivTrade
         trade.slLevel := isLong ? math.round_to_mintick(low - divSlDist) : math.round_to_mintick(high + divSlDist)
     else
-        // Option 2 (Pure Fixed 1.0 ATR Initial SL): Anchor initial SL strictly to Entry ± 1.00 * ATR
-        trade.slLevel  := isLong ? math.round_to_mintick(trade.entryLevel - slAtrMultInput * atrValue)
-                                 : math.round_to_mintick(trade.entryLevel + slAtrMultInput * atrValue)
+        // Core Trend: Initial SL anchored strictly to 50% Midpoint ± 1.00 * ATR
+        trade.slLevel  := isLong ? math.round_to_mintick(refMidLevel - slAtrMultInput * atrValue)
+                                 : math.round_to_mintick(refMidLevel + slAtrMultInput * atrValue)
 
-    // Take Profit Levels: Core Trend & Divergence (2.0, 3.5, 5.0, 7.0 ATR)
+    // Take Profit Levels: Core Trend & Divergence (2.0, 3.5, 5.0, 7.0 ATR extended from 50% Midpoint)
     float effTp1Mult = isDivTrade ? divTp1AtrMultInput : tp1AtrMultInput
     float effTp2Mult = isDivTrade ? divTp2AtrMultInput : tp2AtrMultInput
     float effTp3Mult = isDivTrade ? divTp3AtrMultInput : tp3AtrMultInput
     float effTp4Mult = isDivTrade ? divTp4AtrMultInput : tp4AtrMultInput
 
-    trade.tp1Level := isLong ? math.round_to_mintick(trade.entryLevel + effTp1Mult * atrValue)
-                             : math.round_to_mintick(trade.entryLevel - effTp1Mult * atrValue)
-    trade.tp2Level := isLong ? math.round_to_mintick(trade.entryLevel + effTp2Mult * atrValue)
-                             : math.round_to_mintick(trade.entryLevel - effTp2Mult * atrValue)
-    trade.tp3Level := isLong ? math.round_to_mintick(trade.entryLevel + effTp3Mult * atrValue)
-                             : math.round_to_mintick(trade.entryLevel - effTp3Mult * atrValue)
-    trade.tp4Level := isLong ? math.round_to_mintick(trade.entryLevel + effTp4Mult * atrValue)
-                             : math.round_to_mintick(trade.entryLevel - effTp4Mult * atrValue)
+    trade.tp1Level := isLong ? math.round_to_mintick(refMidLevel + effTp1Mult * atrValue)
+                             : math.round_to_mintick(refMidLevel - effTp1Mult * atrValue)
+    trade.tp2Level := isLong ? math.round_to_mintick(refMidLevel + effTp2Mult * atrValue)
+                             : math.round_to_mintick(refMidLevel - effTp2Mult * atrValue)
+    trade.tp3Level := isLong ? math.round_to_mintick(refMidLevel + effTp3Mult * atrValue)
+                             : math.round_to_mintick(refMidLevel - effTp3Mult * atrValue)
+    trade.tp4Level := isLong ? math.round_to_mintick(refMidLevel + effTp4Mult * atrValue)
+                             : math.round_to_mintick(refMidLevel - effTp4Mult * atrValue)
 
     trade.breakEvenLevel    := trade.entryLevel
     trade.startBarIndex     := bar_index
@@ -3980,6 +4009,8 @@ float rangeTrailingSL   = 0.0
 
 // ⬇️ THIS FUNCTION DEFINITION WAS MISSING — PASTE THIS HERE:
 processTradeArray(Settings settings, array<TradeLogic> sessionsArr, array<TradeVisuals> visualsArr, string z1, string dX, string mX, string d1_message, bool triggerTrailingSL, float rangeTrailingSL) =>
+    bool hasActiveTrail = false
+    bool isTrailLong    = false
     if array.size(sessionsArr) > 0
         for i = array.size(sessionsArr) - 1 to 0
             TradeLogic trade = array.get(sessionsArr, i)
@@ -4005,6 +4036,9 @@ processTradeArray(Settings settings, array<TradeLogic> sessionsArr, array<TradeV
             if not trade.isClosed
                 updateTradeVisuals(settings, trade, vis)
                 signalLabelUpdate(settings, trade, vis)
+                if trade.trailingSLActivated and trade.hasHitEntry
+                    hasActiveTrail := true
+                    isTrailLong    := str.contains(str.upper(trade.tradeDirection), 'LONG')
             else
                 // Finalize upon closure & cleanly delete visuals
                 string closePayload = finalizeTrade(settings, trade, z1, dX, mX, d1_message)
@@ -4012,14 +4046,27 @@ processTradeArray(Settings settings, array<TradeLogic> sessionsArr, array<TradeV
                 TradeLogic   _removedTrade = array.remove(sessionsArr, i)
                 TradeVisuals _removedVis   = array.remove(visualsArr, i)
                 signalLabelUpdate(settings, trade, vis)
+    [hasActiveTrail, isTrailLong]
 
-// ⬇️ NOW THESE CALLS WILL COMPILE WITH ZERO ERRORS:
-processTradeArray(settings, missileSessions,    missileVisualsArr,    z1, dX, mX, d1_message, triggerTrailingSL, rangeTrailingSL)
-processTradeArray(settings, scalpSessions,      scalpVisualsArr,      z1, dX, mX, d1_message, triggerTrailingSL, rangeTrailingSL)
-processTradeArray(settings, currentSessions,    currentVisualsArr,    z1, dX, mX, d1_message, triggerTrailingSL, rangeTrailingSL)
-processTradeArray(settings, divergenceSessions, divergenceVisualsArr, z1, dX, mX, d1_message, triggerTrailingSL, rangeTrailingSL)
-processTradeArray(settings, hiddenDivSessions,  hiddenDivVisualsArr,  z1, dX, mX, d1_message, triggerTrailingSL, rangeTrailingSL)
-processTradeArray(settings, extremeRevSessions, extremeRevVisualsArr, z1, dX, mX, d1_message, triggerTrailingSL, rangeTrailingSL)
+// ⬇️ TRACK ACTIVE TRAILING ACROSS ALL STRATEGY SESSIONS:
+[trailMissileActive, trailMissileLong]     = processTradeArray(settings, missileSessions,    missileVisualsArr,    z1, dX, mX, d1_message, triggerTrailingSL, rangeTrailingSL)
+[trailScalpActive, trailScalpLong]         = processTradeArray(settings, scalpSessions,      scalpVisualsArr,      z1, dX, mX, d1_message, triggerTrailingSL, rangeTrailingSL)
+[trailCurrentActive, trailCurrentLong]     = processTradeArray(settings, currentSessions,    currentVisualsArr,    z1, dX, mX, d1_message, triggerTrailingSL, rangeTrailingSL)
+[trailDivActive, trailDivLong]             = processTradeArray(settings, divergenceSessions, divergenceVisualsArr, z1, dX, mX, d1_message, triggerTrailingSL, rangeTrailingSL)
+[trailHiddenDivActive, trailHiddenDivLong] = processTradeArray(settings, hiddenDivSessions,  hiddenDivVisualsArr,  z1, dX, mX, d1_message, triggerTrailingSL, rangeTrailingSL)
+[trailExtRevActive, trailExtRevLong]       = processTradeArray(settings, extremeRevSessions, extremeRevVisualsArr, z1, dX, mX, d1_message, triggerTrailingSL, rangeTrailingSL)
+
+bool isTrailingActive = trailMissileActive or trailScalpActive or trailCurrentActive or trailDivActive or trailHiddenDivActive or trailExtRevActive
+bool isTrailingLong   = (trailMissileActive and trailMissileLong) or (trailScalpActive and trailScalpLong) or (trailCurrentActive and trailCurrentLong) or (trailDivActive and trailDivLong) or (trailHiddenDivActive and trailHiddenDivLong) or (trailExtRevActive and trailExtRevLong)
+
+// ── Update var sentinels (read by EMA plots at line ~548 on the NEXT bar — 1-bar lag, visually imperceptible) ──
+// Active trailing EMA: fMedEMA (32) in high-vol regime (wide buffer, avoids premature stop-out), fShortEMA (13) in normal-vol regime (tight lock-in)
+_emaTrailActive := isTrailingActive
+_emaTrailLong   := isTrailingLong
+_emaHighVolBit  := isHighVol
+// activeCoreTrailEMA is used internally by processTradeArray for SL ratchet calculations
+float activeCoreTrailEMA = isHighVol ? fMedEMA : fShortEMA
+
 
 // ====================================================================
 // 9. ON-CHART PLOTTINGS & VISUAL MARKERS
@@ -4092,14 +4139,18 @@ string valStr       = str.tostring(VAL, format.mintick)
 string vaWidthStr   = str.tostring(vaWidth, format.mintick)
 
 if Fire_Alert and enable_alerts
-    bool isFireDiv   = str.contains(fireActiveSignal, 'DIVERGENCE')
-    float fireAvg10  = ta.sma(high - low, 10)
-    float fireSlDist = 0.5 * fireAvg10
-    float fireEntry  = isFireDiv ? math.round_to_mintick((high + low) / 2.0) : trendLine
-    float fireSl     = isFireDiv ? (isFireLong ? math.round_to_mintick(low - fireSlDist) : math.round_to_mintick(high + fireSlDist)) : (isFireLong ? math.round_to_mintick(fireEntry - slAtrMultInput * atrValue) : math.round_to_mintick(fireEntry + slAtrMultInput * atrValue))
-    float fireTpMult = isFireDiv ? divTp1AtrMultInput : tp1AtrMultInput
-    float fireTp     = isFireLong ? math.round_to_mintick(fireEntry + fireTpMult * atrValue) : math.round_to_mintick(fireEntry - fireTpMult * atrValue)
-    string fireStatus = isFireDiv ? "ACTIVE LIMIT" : "OPEN"
+    bool isFireDiv       = str.contains(fireActiveSignal, 'DIVERGENCE')
+    float fireAvg10      = ta.sma(high - low, 10)
+    float fireSlDist     = 0.5 * fireAvg10
+    float fireRng        = high - low
+    float fireMid        = math.round_to_mintick((high + low) / 2.0)
+    float fireShallow40  = isFireLong ? math.round_to_mintick(high - 0.40 * fireRng) : math.round_to_mintick(low + 0.40 * fireRng)
+    float fireEntry      = isFireDiv ? fireMid : fireShallow40
+    float fireRefMid     = fireMid
+    float fireSl         = isFireDiv ? (isFireLong ? math.round_to_mintick(low - fireSlDist) : math.round_to_mintick(high + fireSlDist)) : (isFireLong ? math.round_to_mintick(fireRefMid - slAtrMultInput * atrValue) : math.round_to_mintick(fireRefMid + slAtrMultInput * atrValue))
+    float fireTpMult     = isFireDiv ? divTp1AtrMultInput : tp1AtrMultInput
+    float fireTp         = isFireLong ? math.round_to_mintick(fireRefMid + fireTpMult * atrValue) : math.round_to_mintick(fireRefMid - fireTpMult * atrValue)
+    string fireStatus    = isFireDiv ? "ACTIVE LIMIT" : "OPEN"
     string _firePay = '{' + str.format(
          '"trigger":"FireAlert","secret":"{0}","symbol":"{1}","type":"{2}","status":"' + fireStatus + '","entryPrice":"{3}","slLevel":"{4}","tpLevel":"{5}","zone":"{6}","opening_bias":"{7}","day_type":"{8}","dayType":"{7}","marketType":"{8}","tradeMessage":"{9}","entryTime":"{10}","fire_zone":"{11}","is_ncpr":{12},"is_inside_cpr":{13},"dtc":"{14}","dbc":"{15}","prev_range":"{16}","cpr_width":"{17}","is_nva":{18},"is_rejection":{19},"is_continuation":{20},"c1":"{21}","vah":"{22}","val":"{23}","va_width":"{24}"',
          webhook_secret, syminfo.ticker, fireActiveSignal, 

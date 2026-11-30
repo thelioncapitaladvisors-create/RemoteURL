@@ -22,38 +22,52 @@
       - **$$\text{TP}_2 = 3.50 \times \text{ATR}$$** (Core structural intraday swing target)
       - **$$\text{TP}_3 = 5.00 \times \text{ATR}$$** (Extended momentum impulse target)
       - **$$\text{TP}_4 = 7.00 \times \text{ATR}$$** (Full trend expansion; complete runner exit)
-- **REVISED CORE TREND TRAILING SL & SCALE-OUT RULES (55 EMA RATCHET & RIGID STEP LOCK)**:
+- **CORE TREND SHALLOW 40% ENTRY & MIDPOINT-EXTENDED LEVELS**:
   - Applicable strictly to **Core Trend trades** (**Missile, Scalp, Lightning, Extreme Reversal**):
+    - **Shallow 40% Entry Level**:
+      - Long: Pullback is 40% from the high $\implies \text{Entry}_{\text{Long}} = \text{High} - 0.40 \times (\text{High} - \text{Low})$.
+      - Short: Pullback is 40% from the low $\implies \text{Entry}_{\text{Short}} = \text{Low} + 0.40 \times (\text{High} - \text{Low})$.
+    - **Levels Extended from 50% Midpoint**: Stop Loss and Take Profit levels extend strictly from the signal candle 50% Midpoint ($\text{Midpoint} = (\text{High} + \text{Low}) / 2.0$):
+      - **Initial SL**: $\text{Midpoint} \mp 1.00 \times \text{ATR}$ (`slAtrMultInput = 1.0`), establishing an undiscounted $2.00 : 1$ initial risk-to-reward ratio with $\text{TP}_1$.
+      - **$$\text{TP}_1$$**: $\text{Midpoint} \pm 2.00 \times \text{ATR}$
+      - **$$\text{TP}_2$$**: $\text{Midpoint} \pm 3.50 \times \text{ATR}$
+      - **$$\text{TP}_3$$**: $\text{Midpoint} \pm 5.00 \times \text{ATR}$
+      - **$$\text{TP}_4$$**: $\text{Midpoint} \pm 7.00 \times \text{ATR}$
+    - **Divergence Trades Untouched**: Divergence trades remain 100% untouched (50% midpoint confirmation touch entry, confirmation candle extreme initial SL $\pm 0.5 \times \text{AvgCandleSize}_{10}$, and synchronized $[2.0, 3.5, 5.0, 7.0] \times \text{ATR}$ Take Profit grid).
+- **REVISED CORE TREND TRAILING SL & SCALE-OUT RULES (DYNAMIC DUAL-EMA 32/55 VOLATILITY SWITCHER & RIGID STEP LOCK)**:
+  - Applicable strictly to **Core Trend trades** (**Missile, Scalp, Lightning, Extreme Reversal**):
+    - **Dynamic Dual-EMA Volatility Switcher Architecture**:
+      - **High Volatility Regime** ($\text{ATR} > \text{SMA}(\text{ATR}, 20)$ or $\text{Candle Range} > 1.5 \times \text{ATR}$): Switch active trailing EMA to **`fMedEMA` (32 EMA)** to aggressively lock in peak runner gains and protect against sharp impulse mean-reversion.
+      - **Normal/Low Volatility Regime**: Switch active trailing EMA to **`fLongEMA` (55 EMA)** to absorb ordinary market noise without premature shakeouts.
+      - Dynamic Active EMA: $\text{activeCoreTrailEMA} = \text{isHighVol} \ ? \ \text{fMedEMA} : \text{fLongEMA}$.
     - **Stage 0 (Entry to TP1)**:
-      - **Initial SL**: Pure Fixed 1.0 ATR anchored to $\text{Entry} \pm 1.00 \times \text{ATR}$ (`slAtrMultInput = 1.0`), establishing an undiscounted $2.00 : 1$ initial risk-to-reward ratio with $\text{TP}_1$ ($2.00 \times \text{ATR}$).
-      - Stop loss remains rigid at $\text{Entry} \pm 1.00 \times \text{ATR}$ giving the trade room to absorb market noise.
-    - **Stage 1 (At TP1 Hit: $\text{Entry} \pm 2.00 \times \text{ATR}$)**:
-      - Evaluates `canTrailEMA`:
-        - Long: `fLongEMA > trade.entryLevel` and `fLongEMA < close`
-        - Short: `fLongEMA < trade.entryLevel` and `fLongEMA > close`
-        - Note: `fLongEMA` is the 55 EMA of Typical Price ($(\text{High} + \text{Low} + \text{Close})/3$).
+      - **Initial SL**: Pure Fixed 1.0 ATR anchored to $\text{Midpoint} \mp 1.00 \times \text{ATR}$ (`slAtrMultInput = 1.0`), giving the trade room to absorb market noise.
+    - **Stage 1 (At TP1 Hit: $\text{Midpoint} \pm 2.00 \times \text{ATR}$)**:
+      - Evaluates `canTrailEMA` against `activeCoreTrailEMA`:
+        - Long: `activeCoreTrailEMA > trade.entryLevel` and `activeCoreTrailEMA < close`
+        - Short: `activeCoreTrailEMA < trade.entryLevel` and `activeCoreTrailEMA > close`
       - **Pathway A (Normal: `canTrailEMA` is True)**:
         - Scale-out: Bank **50% position profit** immediately (`positionRemaining -= 50%`).
         - Breakeven Lock: Instantly move Stop Loss to **Breakeven** ($\text{slLevel} = \text{entryLevel}$).
-        - Ratchet Active: Activate dynamic trailing along `fLongEMA`.
+        - Ratchet Active: Activate dynamic trailing along `activeCoreTrailEMA`.
       - **Pathway B (Fallback: `canTrailEMA` is False - Lagging EMA Protection)**:
-        - If `fLongEMA` is still lagging behind the entry price, do NOT force SL to Breakeven or bank profit prematurely.
-        - Initial protective SL remains locked until price reaches the **50% Midpoint between TP1 and TP2** ($(\text{TP}_1 + \text{TP}_2) / 2.0 = \text{Entry} \pm 2.75 \times \text{ATR}$).
+        - If `activeCoreTrailEMA` is still lagging behind the entry price, do NOT force SL to Breakeven or bank profit prematurely.
+        - Initial protective SL remains locked until price reaches the **50% Midpoint between TP1 and TP2** ($(\text{TP}_1 + \text{TP}_2) / 2.0 = \text{Midpoint} \pm 2.75 \times \text{ATR}$).
         - Once this Midpoint is reached, move SL to **Breakeven** ($\text{slLevel} = \text{entryLevel}$).
         - The 50% scale-out is deferred and banked upon reaching $\text{TP}_2$.
     - **Stage 2 (Between TP1 and TP2)**:
-      - For remaining 50% runner position, SL dynamically ratchets tick-by-tick along `fLongEMA`:
-        - Long: $\text{slLevel} = \max(\text{slLevel}, \text{fLongEMA})$ (floored at Breakeven).
-        - Short: $\text{slLevel} = \min(\text{slLevel}, \text{fLongEMA})$ (capped at Breakeven).
+      - For remaining 50% runner position, SL dynamically ratchets tick-by-tick along `activeCoreTrailEMA`:
+        - Long: $\text{slLevel} = \max(\text{slLevel}, \text{activeCoreTrailEMA})$ (floored at Breakeven).
+        - Short: $\text{slLevel} = \min(\text{slLevel}, \text{activeCoreTrailEMA})$ (capped at Breakeven).
       - Ratchet is strictly one-way: SL never pulls back if EMA turns adverse.
-    - **Stage 3 (At TP2 Hit: $\text{Entry} \pm 3.50 \times \text{ATR}$)**:
-      - Rigid Step Lock floor: Stop Loss is immediately locked at **$\text{TP}_1$ level** ($\text{slLevel} = \text{tp1Level} = \text{Entry} \pm 2.00 \times \text{ATR}$).
+    - **Stage 3 (At TP2 Hit: $\text{Midpoint} \pm 3.50 \times \text{ATR}$)**:
+      - Rigid Step Lock floor: Stop Loss is immediately locked at **$\text{TP}_1$ level** ($\text{slLevel} = \text{tp1Level} = \text{Midpoint} \pm 2.00 \times \text{ATR}$).
       - Secures a minimum guaranteed gain of $+2.0\text{R}$ on remaining position.
       - If 50% scale-out was deferred by Pathway B fallback, bank 50% profit now.
-    - **Stage 4 (At TP3 Hit: $\text{Entry} \pm 5.00 \times \text{ATR}$)**:
-      - Rigid Step Lock floor: Stop Loss is advanced and locked at **$\text{TP}_2$ level** ($\text{slLevel} = \text{tp2Level} = \text{Entry} \pm 3.50 \times \text{ATR}$).
+    - **Stage 4 (At TP3 Hit: $\text{Midpoint} \pm 5.00 \times \text{ATR}$)**:
+      - Rigid Step Lock floor: Stop Loss is advanced and locked at **$\text{TP}_2$ level** ($\text{slLevel} = \text{tp2Level} = \text{Midpoint} \pm 3.50 \times \text{ATR}$).
       - Secures a minimum guaranteed gain of $+3.5\text{R}$ on remaining position.
-    - **Stage 5 (At TP4 Hit: $\text{Entry} \pm 7.00 \times \text{ATR}$ - Full Expansion Exit)**:
+    - **Stage 5 (At TP4 Hit: $\text{Midpoint} \pm 7.00 \times \text{ATR}$ - Full Expansion Exit)**:
       - **100% Complete Runner Exit**: The remaining 50% position is closed in full at $+7.0\text{R}$ ($+6.0\text{R}$ net profit gain). Trade lifecycle concludes.
 - **REVISED DIVERGENCE TRAILING SL & STEP LOCK RULES (SYNCHRONIZED $2.0, 3.5, 5.0, 7.0\text{R}$ TP GRID)**:
   - Applicable strictly to **Divergence trades** (**Regular Bullish/Bearish & Hidden Bullish/Bearish Divergence**):

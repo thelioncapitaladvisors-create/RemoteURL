@@ -1009,6 +1009,10 @@ async function processOpenTradesAndFills(symbol, latestCandle, ema32 = 0) {
             }
 
             const statusUpper = (trade.status || '').toUpperCase();
+            const typeUpper = (trade.type || '').toUpperCase();
+            if (statusUpper === 'WATCHLIST' || typeUpper === 'SCREENER SETUP') {
+                continue;
+            }
             const isLiveActive = statusUpper.includes('TRADE ACTIVE') || statusUpper.includes('⚡') || Boolean(meta.real_entry_time);
             const isLong = (trade.type || '').toUpperCase().includes('LONG') || (trade.type || '').toUpperCase().includes('BUY');
             const entryPrice = parseFloat(trade.entry || trade.entry_price || 0);
@@ -1660,7 +1664,7 @@ async function runDhanScan(limitCount = null) {
                         stop: cam.L4,
                         target: cam.H4,
                         status: 'WATCHLIST',
-                        outcome: 'OPEN',
+                        outcome: 'WATCHLIST',
                         source: 'blackbox_dhan',
                         exchange: marketName,
                         signal_ts: nowIso,
@@ -2126,7 +2130,9 @@ async function runDhanScan(limitCount = null) {
                         await supabase.from('shadow_signals').update({
                             metadata: cand.metadata,
                             entry: cand.entry,
-                            signal_ts: cand.signal_ts
+                            signal_ts: cand.signal_ts,
+                            status: 'WATCHLIST',
+                            outcome: 'WATCHLIST'
                         }).eq('id', existingWl[0].id);
                     } else {
                         await supabase.from('shadow_signals').insert(cand);
