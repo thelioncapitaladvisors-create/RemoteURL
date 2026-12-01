@@ -4073,6 +4073,15 @@ bool isInFireZone = not (Greenzcol or Redzcol)
 
 Fire_Alert = Anysignal and isInFireZone
 
+// 1. Export numeric signal to Oscillator ("Link to Intraday Fire Signal" in TLCS AI Oscillator dropdown):
+// Strict trend & zone alignment: block counter-trend Longs during bearish Redzcol / SHORT ZONE + falling EMA,
+// and block counter-trend Shorts during bullish Greenzcol / LONG ZONE + rising EMA.
+bool _exportBearContext = Redzcol or (z1 == 'SHORT ZONE' and fShortEMA < fMedEMA)
+bool _exportBullContext = Greenzcol or (z1 == 'LONG ZONE' and fShortEMA > fMedEMA)
+bool _exportLong  = isFireLong  and not isFireShort and not _exportBearContext and dayAllowed and (longAllowed  or DivergenceBuy  or HiddenDivBuy)
+bool _exportShort = isFireShort and not isFireLong  and not _exportBullContext and dayAllowed and (shortAllowed or DivergenceSell or HiddenDivSell)
+plot(_exportLong ? 1 : _exportShort ? -1 : 0, title = "Fire Signal Export", display = display.none)
+
 plotshape(Fire_Alert, title = 'Confluence Alert', style = shape.circle, location = location.top, color = isFireLong ? color.green : color.red, size = size.tiny)
 
 string fireActiveSignal = JustMissileBuy ? 'LONG MISSILE' : JustMissileSell ? 'SHORT MISSILE' : JustScalpBuy ? 'LONG SCALP' : JustScalpSell ? 'SHORT SCALP' : LightningBuy ? 'LONG LIGHTNING' : LightningSell ? 'SHORT LIGHTNING' : DivergenceBuy ? 'LONG DIVERGENCE' : DivergenceSell ? 'SHORT DIVERGENCE' : HiddenDivBuy ? 'LONG HIDDEN DIVERGENCE' : HiddenDivSell ? 'SHORT HIDDEN DIVERGENCE' : ExtremeReversalBuy ? 'LONG EXTREME REVERSAL' : ExtremeReversalSell ? 'SHORT EXTREME REVERSAL' : BounceUp ? 'LONG BOUNCE' : BounceDown ? 'SHORT BOUNCE' : 'SIGNAL'

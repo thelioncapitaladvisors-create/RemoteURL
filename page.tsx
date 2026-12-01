@@ -15709,7 +15709,7 @@ function MobileScreensaver() {
                             let meta = s.metadata || {};
                             if (typeof meta === 'string') { try { meta = JSON.parse(meta); } catch(e) {} }
                             const isLive = st.includes('TRADE ACTIVE') || st.includes('⚡') || Boolean(meta.real_entry_time) || s.trigger === 'TradeFill';
-                            return (o === 'OPEN' || st.includes('ACTIVE')) && !isLive;
+                            return o === 'OPEN' && !isLive; // resolveOutcome maps WATCHLIST→CANCELLED; strict OPEN-only guards against raw watchlist status strings
                           }).length;
 
                           liveCount = marketFilteredLogs.filter(s => {
@@ -15720,7 +15720,7 @@ function MobileScreensaver() {
                             let meta = s.metadata || {};
                             if (typeof meta === 'string') { try { meta = JSON.parse(meta); } catch(e) {} }
                             const isLive = st.includes('TRADE ACTIVE') || st.includes('⚡') || Boolean(meta.real_entry_time) || s.trigger === 'TradeFill';
-                            return (o === 'OPEN' || st.includes('ACTIVE')) && isLive;
+                            return o === 'OPEN' && isLive; // strict resolveOutcome guard
                           }).length;
 
                           winCountDash = marketFilteredLogs.filter(s => {

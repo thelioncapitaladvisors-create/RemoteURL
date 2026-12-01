@@ -4115,8 +4115,14 @@ bool isInFireZone = not (Greenzcol or Redzcol)
 
 Fire_Alert = Anysignal and isInFireZone
 
-// 1. Export numeric signal to Oscillator ("Link to Intraday Fire Signal" in VM Boss Oscillator dropdown):
-plot(isInFireZone and isFireLong ? 1 : isInFireZone and isFireShort ? -1 : 0, title = "Fire Signal Export", display = display.none)
+// 1. Export numeric signal to Oscillator ("Link to Intraday Fire Signal" in TLCS AI Oscillator dropdown):
+// Strict trend & zone alignment: block counter-trend Longs during bearish Redzcol / SHORT ZONE + falling EMA,
+// and block counter-trend Shorts during bullish Greenzcol / LONG ZONE + rising EMA.
+bool _exportBearContext = Redzcol or (z1 == 'SHORT ZONE' and fShortEMA < fMedEMA)
+bool _exportBullContext = Greenzcol or (z1 == 'LONG ZONE' and fShortEMA > fMedEMA)
+bool _exportLong  = isFireLong  and not isFireShort and not _exportBearContext and dayAllowed and (longAllowed  or DivergenceBuy  or HiddenDivBuy)
+bool _exportShort = isFireShort and not isFireLong  and not _exportBullContext and dayAllowed and (shortAllowed or DivergenceSell or HiddenDivSell)
+plot(_exportLong ? 1 : _exportShort ? -1 : 0, title = "Fire Signal Export", display = display.none)
 
 // 2. Crisp 3D Emoji circle marker for Confluence Alert (eliminating the flat vector circle):
 plotchar(Fire_Alert and isFireLong,  title = 'Confluence Alert (Long)',  char = '🟢', location = location.top, size = size.tiny)

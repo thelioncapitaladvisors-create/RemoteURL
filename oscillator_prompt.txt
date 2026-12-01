@@ -1031,18 +1031,27 @@ string activeSymClean = f_cleanSym(syminfo.ticker)
 // ── PER-SYMBOL STATEFUL EVALUATOR WITH REAL-TIME INVALIDATION ────────────────
 // Evaluates strictly inside each ticker's context via request.security (0 var compilation safe)
 f_evalMarketSignal() =>
-    emaFast = ta.ema(close, 9)
-    emaMed  = ta.ema(close, 21)
-    [dp, dm, _] = ta.dmi(14, 14)
+    float pivotSrc = (high + low + close) / 3.0
+    float emaFast  = ta.ema(pivotSrc, 13)
+    float emaMed   = ta.ema(pivotSrc, 32)
+    float emaSlow  = ta.ema(pivotSrc, 55)
+    [dp, dm, _]    = ta.dmi(14, 14)
+
+    bool isNewDay  = ta.change(time('D')) != 0
+    float dayOpen  = ta.valuewhen(isNewDay, open, 0)
+
+    // Strict macro alignment: prevents counter-trend bounces from firing opposite signals
+    bool isBullContext = (emaFast > emaMed) and (emaMed > emaSlow) and (dp > dm) and (close > emaMed) and (na(dayOpen) or close > dayOpen)
+    bool isBearContext = (emaFast < emaMed) and (emaMed < emaSlow) and (dm > dp) and (close < emaMed) and (na(dayOpen) or close < dayOpen)
     
-    // 1. Precise trigger events
+    // 1. Precise trigger events (strictly gated by macro context)
     bool bullCross    = ta.crossover(emaFast, emaMed) and (dp > dm)
     bool bullPullback = (emaFast > emaMed) and (low[1] <= emaFast[1]) and (close > emaFast) and (dp > dm) and (close > open)
-    bool longTrigger  = bullCross or bullPullback
+    bool longTrigger  = isBullContext and (bullCross or bullPullback)
     
     bool bearCross    = ta.crossunder(emaFast, emaMed) and (dm > dp)
     bool bearPullback = (emaFast < emaMed) and (high[1] >= emaFast[1]) and (close < emaFast) and (dm > dp) and (close < open)
-    bool shortTrigger = bearCross or bearPullback
+    bool shortTrigger = isBearContext and (bearCross or bearPullback)
     
     // 2. Bars since trigger & signal extremes
     int barsSinceLong  = ta.barssince(longTrigger)
@@ -1050,25 +1059,25 @@ f_evalMarketSignal() =>
     float sigLongLow   = ta.valuewhen(longTrigger, low, 0)
     float sigShortHigh = ta.valuewhen(shortTrigger, high, 0)
     
-    int barsSinceNewDay = ta.barssince(ta.change(time('D')) != 0)
+    int barsSinceNewDay = ta.barssince(isNewDay)
     
     int status = 0
     
     // 3. Active Long Evaluation
-    bool isLongCandidate = not na(barsSinceLong) and (na(barsSinceShort) or barsSinceLong < barsSinceShort) and (na(barsSinceNewDay) or barsSinceLong <= barsSinceNewDay) and (barsSinceLong <= 16)
+    bool isLongCandidate = not na(barsSinceLong) and (na(barsSinceShort) or barsSinceLong < barsSinceShort) and (na(barsSinceNewDay) or barsSinceLong <= barsSinceNewDay) and (barsSinceLong <= maxSignalBars)
     if isLongCandidate
-        // Invalidation triggers: price breaks signal low OR trend turns bearish
+        // Invalidation triggers: price breaks signal low OR macro trend turns non-bullish
         bool priceInvalid = close < sigLongLow or ta.lowest(low, barsSinceLong + 1) < sigLongLow
-        bool trendInvalid = (emaFast < emaMed) or (dm > dp)
+        bool trendInvalid = not isBullContext
         if not (priceInvalid or trendInvalid)
             status := 1
             
     // 4. Active Short Evaluation
-    bool isShortCandidate = not na(barsSinceShort) and (na(barsSinceLong) or barsSinceShort < barsSinceLong) and (na(barsSinceNewDay) or barsSinceShort <= barsSinceNewDay) and (barsSinceShort <= 16)
+    bool isShortCandidate = not na(barsSinceShort) and (na(barsSinceLong) or barsSinceShort < barsSinceLong) and (na(barsSinceNewDay) or barsSinceShort <= barsSinceNewDay) and (barsSinceShort <= maxSignalBars)
     if isShortCandidate
-        // Invalidation triggers: price breaks signal high OR trend turns bullish
+        // Invalidation triggers: price breaks signal high OR macro trend turns non-bearish
         bool priceInvalid = close > sigShortHigh or ta.highest(high, barsSinceShort + 1) > sigShortHigh
-        bool trendInvalid = (emaFast > emaMed) or (dp > dm)
+        bool trendInvalid = not isBearContext
         if not (priceInvalid or trendInvalid)
             status := -1
             
@@ -1083,8 +1092,11 @@ int sig5 = enableUniverse ? request.security(u5, timeframe.period, f_evalMarketS
 int sig6 = enableUniverse ? request.security(u6, timeframe.period, f_evalMarketSignal()) : 0
 
 // ── ACTIVE CHART SIGNAL & INVALIDATION ────────────────────────────────────────
-bool activeLongTrig   = (fireSignalInput == 1)
-bool activeShortTrig  = (fireSignalInput == -1)
+bool activeChartBullInvalid = REDx or (fShortEMA < fMedEMA) or (minus > plus) or (m1 == '\n \n SHORT \n ZONE')
+bool activeChartBearInvalid = GREENx or (fShortEMA > fMedEMA) or (plus > minus) or (m1 == '\n \n LONG \n ZONE')
+
+bool activeLongTrig   = (fireSignalInput == 1) and not activeChartBullInvalid
+bool activeShortTrig  = (fireSignalInput == -1) and not activeChartBearInvalid
 
 int barsSinceActiveLong   = ta.barssince(activeLongTrig)
 int barsSinceActiveShort  = ta.barssince(activeShortTrig)
@@ -1096,15 +1108,13 @@ int activeChartStatus = 0
 bool isActiveLongCand = not na(barsSinceActiveLong) and (na(barsSinceActiveShort) or barsSinceActiveLong < barsSinceActiveShort) and (na(barsSinceActiveNewDay) or barsSinceActiveLong <= barsSinceActiveNewDay) and (barsSinceActiveLong <= maxSignalBars)
 if isActiveLongCand
     bool activeLongPriceInv = close < activeSigLongLow or ta.lowest(low, barsSinceActiveLong + 1) < activeSigLongLow
-    bool activeLongTrendInv = ta.ema(close, 9) < ta.ema(close, 21)
-    if not (activeLongPriceInv or activeLongTrendInv)
+    if not (activeLongPriceInv or activeChartBullInvalid)
         activeChartStatus := 1
 
 bool isActiveShortCand = not na(barsSinceActiveShort) and (na(barsSinceActiveLong) or barsSinceActiveShort < barsSinceActiveLong) and (na(barsSinceActiveNewDay) or barsSinceActiveShort <= barsSinceActiveNewDay) and (barsSinceActiveShort <= maxSignalBars)
 if isActiveShortCand
     bool activeShortPriceInv = close > activeSigShortHigh or ta.highest(high, barsSinceActiveShort + 1) > activeSigShortHigh
-    bool activeShortTrendInv = ta.ema(close, 9) > ta.ema(close, 21)
-    if not (activeShortPriceInv or activeShortTrendInv)
+    if not (activeShortPriceInv or activeChartBearInvalid)
         activeChartStatus := -1
 
 // ── POPULATE ACTIVE SIGNAL LIST ───────────────────────────────────────────────
