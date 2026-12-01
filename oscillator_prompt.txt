@@ -1013,7 +1013,6 @@ gUniv           = "Universe Targets (Indices & Commodities)"
 bool enableUniverse = true // Always on/active
 fireSignalInput = input.source(close, "Link to Intraday Fire Signal (From Main Indicator)", group = gUniv)
 signalsPerLine  = input.int(2, "Max Signals Per Line", minval = 1, maxval = 4, group = gUniv)
-maxSignalBars   = input.int(16, "Max Signal Duration (Bars)", minval = 4, maxval = 50, group = gUniv)
 
 u1 = input.symbol("NSEIX:NIFTY1!",   "1. GIFT NIFTY Futures", group = gUniv)
 u2 = input.symbol("NSE:BANKNIFTY1!", "2. BANKNIFTY Futures",  group = gUniv)
@@ -1030,6 +1029,7 @@ string activeSymClean = f_cleanSym(syminfo.ticker)
 
 // ── PER-SYMBOL STATEFUL EVALUATOR WITH REAL-TIME INVALIDATION ────────────────
 // Evaluates strictly inside each ticker's context via request.security (0 var compilation safe)
+// Eligible signals persist in real time until invalidated on chart (no fixed bar timeout)
 f_evalMarketSignal() =>
     float pivotSrc = (high + low + close) / 3.0
     float emaFast  = ta.ema(pivotSrc, 13)
@@ -1037,8 +1037,9 @@ f_evalMarketSignal() =>
     float emaSlow  = ta.ema(pivotSrc, 55)
     [dp, dm, _]    = ta.dmi(14, 14)
 
-    bool isNewDay  = ta.change(time('D')) != 0
-    float dayOpen  = ta.valuewhen(isNewDay, open, 0)
+    bool isNewDay         = ta.change(time('D')) != 0
+    bool isNewIntradayDay = timeframe.isintraday and isNewDay
+    float dayOpen         = ta.valuewhen(isNewDay, open, 0)
 
     // Strict macro alignment: prevents counter-trend bounces from firing opposite signals
     bool isBullContext = (emaFast > emaMed) and (emaMed > emaSlow) and (dp > dm) and (close > emaMed) and (na(dayOpen) or close > dayOpen)
@@ -1054,29 +1055,28 @@ f_evalMarketSignal() =>
     bool shortTrigger = isBearContext and (bearCross or bearPullback)
     
     // 2. Bars since trigger & signal extremes
-    int barsSinceLong  = ta.barssince(longTrigger)
-    int barsSinceShort = ta.barssince(shortTrigger)
-    float sigLongLow   = ta.valuewhen(longTrigger, low, 0)
-    float sigShortHigh = ta.valuewhen(shortTrigger, high, 0)
-    
-    int barsSinceNewDay = ta.barssince(isNewDay)
+    int barsSinceLong   = ta.barssince(longTrigger)
+    int barsSinceShort  = ta.barssince(shortTrigger)
+    float sigLongLow    = ta.valuewhen(longTrigger, low, 0)
+    float sigShortHigh  = ta.valuewhen(shortTrigger, high, 0)
+    int barsSinceNewDay = ta.barssince(isNewIntradayDay)
+    int lbLong          = math.max(1, math.min(nz(barsSinceLong, 0) + 1, 500))
+    int lbShort         = math.max(1, math.min(nz(barsSinceShort, 0) + 1, 500))
     
     int status = 0
     
-    // 3. Active Long Evaluation
-    bool isLongCandidate = not na(barsSinceLong) and (na(barsSinceShort) or barsSinceLong < barsSinceShort) and (na(barsSinceNewDay) or barsSinceLong <= barsSinceNewDay) and (barsSinceLong <= maxSignalBars)
+    // 3. Active Long Evaluation (persists until invalidated on chart)
+    bool isLongCandidate = not na(barsSinceLong) and (na(barsSinceShort) or barsSinceLong < barsSinceShort) and (not timeframe.isintraday or na(barsSinceNewDay) or barsSinceLong <= barsSinceNewDay)
     if isLongCandidate
-        // Invalidation triggers: price breaks signal low OR macro trend turns non-bullish
-        bool priceInvalid = close < sigLongLow or ta.lowest(low, barsSinceLong + 1) < sigLongLow
+        bool priceInvalid = close < sigLongLow or ta.lowest(low, lbLong) < sigLongLow
         bool trendInvalid = not isBullContext
         if not (priceInvalid or trendInvalid)
             status := 1
             
-    // 4. Active Short Evaluation
-    bool isShortCandidate = not na(barsSinceShort) and (na(barsSinceLong) or barsSinceShort < barsSinceLong) and (na(barsSinceNewDay) or barsSinceShort <= barsSinceNewDay) and (barsSinceShort <= maxSignalBars)
+    // 4. Active Short Evaluation (persists until invalidated on chart)
+    bool isShortCandidate = not na(barsSinceShort) and (na(barsSinceLong) or barsSinceShort < barsSinceLong) and (not timeframe.isintraday or na(barsSinceNewDay) or barsSinceShort <= barsSinceNewDay)
     if isShortCandidate
-        // Invalidation triggers: price breaks signal high OR macro trend turns non-bearish
-        bool priceInvalid = close > sigShortHigh or ta.highest(high, barsSinceShort + 1) > sigShortHigh
+        bool priceInvalid = close > sigShortHigh or ta.highest(high, lbShort) > sigShortHigh
         bool trendInvalid = not isBearContext
         if not (priceInvalid or trendInvalid)
             status := -1
@@ -1091,7 +1091,8 @@ int sig4 = enableUniverse ? request.security(u4, timeframe.period, f_evalMarketS
 int sig5 = enableUniverse ? request.security(u5, timeframe.period, f_evalMarketSignal()) : 0
 int sig6 = enableUniverse ? request.security(u6, timeframe.period, f_evalMarketSignal()) : 0
 
-// ── ACTIVE CHART SIGNAL & INVALIDATION ────────────────────────────────────────
+// ── ACTIVE CHART SIGNAL & REAL-TIME INVALIDATION ──────────────────────────────
+bool isExportLinked         = (fireSignalInput == 0 or fireSignalInput == 1 or fireSignalInput == -1 or na(fireSignalInput))
 bool activeChartBullInvalid = REDx or (fShortEMA < fMedEMA) or (minus > plus) or (m1 == '\n \n SHORT \n ZONE')
 bool activeChartBearInvalid = GREENx or (fShortEMA > fMedEMA) or (plus > minus) or (m1 == '\n \n LONG \n ZONE')
 
@@ -1102,18 +1103,20 @@ int barsSinceActiveLong   = ta.barssince(activeLongTrig)
 int barsSinceActiveShort  = ta.barssince(activeShortTrig)
 float activeSigLongLow    = ta.valuewhen(activeLongTrig, low, 0)
 float activeSigShortHigh  = ta.valuewhen(activeShortTrig, high, 0)
-int barsSinceActiveNewDay = ta.barssince(ta.change(time('D')) != 0)
+int barsSinceActiveNewDay = ta.barssince(timeframe.isintraday and (ta.change(time('D')) != 0))
+int lbActiveLong          = math.max(1, math.min(nz(barsSinceActiveLong, 0) + 1, 500))
+int lbActiveShort         = math.max(1, math.min(nz(barsSinceActiveShort, 0) + 1, 500))
 
 int activeChartStatus = 0
-bool isActiveLongCand = not na(barsSinceActiveLong) and (na(barsSinceActiveShort) or barsSinceActiveLong < barsSinceActiveShort) and (na(barsSinceActiveNewDay) or barsSinceActiveLong <= barsSinceActiveNewDay) and (barsSinceActiveLong <= maxSignalBars)
+bool isActiveLongCand = not na(barsSinceActiveLong) and (na(barsSinceActiveShort) or barsSinceActiveLong < barsSinceActiveShort) and (not timeframe.isintraday or na(barsSinceActiveNewDay) or barsSinceActiveLong <= barsSinceActiveNewDay)
 if isActiveLongCand
-    bool activeLongPriceInv = close < activeSigLongLow or ta.lowest(low, barsSinceActiveLong + 1) < activeSigLongLow
+    bool activeLongPriceInv = close < activeSigLongLow or ta.lowest(low, lbActiveLong) < activeSigLongLow
     if not (activeLongPriceInv or activeChartBullInvalid)
         activeChartStatus := 1
 
-bool isActiveShortCand = not na(barsSinceActiveShort) and (na(barsSinceActiveLong) or barsSinceActiveShort < barsSinceActiveLong) and (na(barsSinceActiveNewDay) or barsSinceActiveShort <= barsSinceActiveNewDay) and (barsSinceActiveShort <= maxSignalBars)
+bool isActiveShortCand = not na(barsSinceActiveShort) and (na(barsSinceActiveLong) or barsSinceActiveShort < barsSinceActiveLong) and (not timeframe.isintraday or na(barsSinceActiveNewDay) or barsSinceActiveShort <= barsSinceActiveNewDay)
 if isActiveShortCand
-    bool activeShortPriceInv = close > activeSigShortHigh or ta.highest(high, barsSinceActiveShort + 1) > activeSigShortHigh
+    bool activeShortPriceInv = close > activeSigShortHigh or ta.highest(high, lbActiveShort) > activeSigShortHigh
     if not (activeShortPriceInv or activeChartBearInvalid)
         activeChartStatus := -1
 
@@ -1124,7 +1127,7 @@ array.clear(activeSignals)
 int bullCount = 0
 int bearCount = 0
 
-// 1. Active chart symbol
+// 1. Active chart symbol (from Fire Signal Export when linked)
 if activeChartStatus == 1
     array.push(activeSignals, "🟢 𝗟𝗢𝗡𝗚 : " + activeSymClean)
     bullCount += 1
@@ -1132,33 +1135,33 @@ else if activeChartStatus == -1
     array.push(activeSignals, "🔴 𝗦𝗛𝗢𝗥𝗧 : " + activeSymClean)
     bearCount += 1
 
-// 2. Universe symbols (skip if identical to active chart)
-if sig1 != 0 and f_cleanSym(u1) != activeSymClean
+// 2. Universe symbols (skip matching active chart only when Fire Signal Export is linked)
+if sig1 != 0 and (f_cleanSym(u1) != activeSymClean or (not isExportLinked and activeChartStatus == 0))
     array.push(activeSignals, (sig1 == 1 ? "🟢 𝗟𝗢𝗡𝗚 : " : "🔴 𝗦𝗛𝗢𝗥𝗧 : ") + f_cleanSym(u1))
     bullCount += (sig1 == 1 ? 1 : 0)
     bearCount += (sig1 == -1 ? 1 : 0)
 
-if sig2 != 0 and f_cleanSym(u2) != activeSymClean
+if sig2 != 0 and (f_cleanSym(u2) != activeSymClean or (not isExportLinked and activeChartStatus == 0))
     array.push(activeSignals, (sig2 == 1 ? "🟢 𝗟𝗢𝗡𝗚 : " : "🔴 𝗦𝗛𝗢𝗥𝗧 : ") + f_cleanSym(u2))
     bullCount += (sig2 == 1 ? 1 : 0)
     bearCount += (sig2 == -1 ? 1 : 0)
 
-if sig3 != 0 and f_cleanSym(u3) != activeSymClean
+if sig3 != 0 and (f_cleanSym(u3) != activeSymClean or (not isExportLinked and activeChartStatus == 0))
     array.push(activeSignals, (sig3 == 1 ? "🟢 𝗟𝗢𝗡𝗚 : " : "🔴 𝗦𝗛𝗢𝗥𝗧 : ") + f_cleanSym(u3))
     bullCount += (sig3 == 1 ? 1 : 0)
     bearCount += (sig3 == -1 ? 1 : 0)
 
-if sig4 != 0 and f_cleanSym(u4) != activeSymClean
+if sig4 != 0 and (f_cleanSym(u4) != activeSymClean or (not isExportLinked and activeChartStatus == 0))
     array.push(activeSignals, (sig4 == 1 ? "🟢 𝗟𝗢𝗡𝗚 : " : "🔴 𝗦𝗛𝗢𝗥𝗧 : ") + f_cleanSym(u4))
     bullCount += (sig4 == 1 ? 1 : 0)
     bearCount += (sig4 == -1 ? 1 : 0)
 
-if sig5 != 0 and f_cleanSym(u5) != activeSymClean
+if sig5 != 0 and (f_cleanSym(u5) != activeSymClean or (not isExportLinked and activeChartStatus == 0))
     array.push(activeSignals, (sig5 == 1 ? "🟢 𝗟𝗢𝗡𝗚 : " : "🔴 𝗦𝗛𝗢𝗥𝗧 : ") + f_cleanSym(u5))
     bullCount += (sig5 == 1 ? 1 : 0)
     bearCount += (sig5 == -1 ? 1 : 0)
 
-if sig6 != 0 and f_cleanSym(u6) != activeSymClean
+if sig6 != 0 and (f_cleanSym(u6) != activeSymClean or (not isExportLinked and activeChartStatus == 0))
     array.push(activeSignals, (sig6 == 1 ? "🟢 𝗟𝗢𝗡𝗚 : " : "🔴 𝗦𝗛𝗢𝗥𝗧 : ") + f_cleanSym(u6))
     bullCount += (sig6 == 1 ? 1 : 0)
     bearCount += (sig6 == -1 ? 1 : 0)
