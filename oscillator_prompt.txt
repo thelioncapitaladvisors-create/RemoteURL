@@ -1010,7 +1010,7 @@ f_fillcellc(perfTablec, 0, 0, d1_message, d1_col, paintd)
 
 // ── INPUTS ────────────────────────────────────────────────────────────────────
 gUniv           = "Universe Targets (Indices & Commodities)"
-enableUniverse  = input.bool(true, "Enable Universe Screener?", group = gUniv)
+bool enableUniverse = true // Always on/active
 fireSignalInput = input.source(close, "Link to Intraday Fire Signal (From Main Indicator)", group = gUniv)
 signalsPerLine  = input.int(2, "Max Signals Per Line", minval = 1, maxval = 4, group = gUniv)
 maxSignalBars   = input.int(16, "Max Signal Duration (Bars)", minval = 4, maxval = 50, group = gUniv)
