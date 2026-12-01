@@ -545,25 +545,8 @@ twilightr3= (minus >= plus) and (fPivotPDEMAF <= fPivotPDEMAS) and (m0 <= m10) ?
 
 AdxCol2 = (plus >= minus) and (fPivotPDEMAF >= fPivotPDEMAS) and (m0 >= m10) ? color.rgb(25, 139, 84) : (minus >= plus) and (fPivotPDEMAF <= fPivotPDEMAS) and (m0 <= m10) ? color.maroon : (fShortEMA >= fMedEMA ? color.rgb(25, 139, 84) : color.maroon)
 
-// ── Persistent trailing-state sentinels (updated each bar at processTradeArray call site below) ──
-var bool _emaTrailActive = false
-var bool _emaTrailLong   = false
-var bool _emaHighVolBit  = false
-color _emaTrailColor     = _emaTrailLong ? #00E676 : #FF5252
-
-// fMedEMA (32 EMA) — slow EMA width=2:
-//   • Solid (normal resting): width=2, original teal/maroon color
-//   • Dotted circles (active trailing SL in normal/low-vol): width=2, vivid green/red
-bool _isMedTrailing  = _emaTrailActive and _emaHighVolBit          // 32 EMA trails in HIGH vol regime (wide buffer avoids premature stop-out)
-plot(_isMedTrailing ? na : fMedEMA, title = 'PEMAMed',               style = plot.style_line,    color = color.new(AdxCol1, twilightr2), linewidth = 2)
-plot(_isMedTrailing ? fMedEMA : na, title = 'PEMAMed (Trailing SL)', style = plot.style_circles, color = _emaTrailColor,                 linewidth = 2)
-
-// fShortEMA (13 EMA) — fast EMA width=1:
-//   • Solid (normal resting): width=1, original green/red color
-//   • Dotted circles (active trailing SL in NORMAL/LOW vol): width=2, vivid green/red
-bool _isFastTrailing = _emaTrailActive and not _emaHighVolBit       // 13 EMA trails in NORMAL vol regime (tight lock-in on calm price action)
-plot(_isFastTrailing ? na : fShortEMA, title = 'PEMASlow',               style = plot.style_line,    color = color.new(AdxCol, twilightr2), linewidth = 1)
-plot(_isFastTrailing ? fShortEMA : na, title = 'PEMASlow (Trailing SL)', style = plot.style_circles, color = _emaTrailColor,                 linewidth = 2)
+plot(fMedEMA, title = 'PEMAMed', style = plot.style_line, color = color.new(AdxCol1, twilightr2), linewidth = 2)
+plot(fShortEMA, title = 'PEMASlow', style = plot.style_line, color = color.new(AdxCol, twilightr2), linewidth = 1)
 
 
 //====================================
@@ -2429,6 +2412,7 @@ type TradeVisuals
     label   tp4Label            = na
     line    stopLossMarkerLine  = na
     label   stopLossMarkerLabel = na
+    array<label> trailDots      = na
 
 var bool         isBullishTrendStarted    = false
 var bool         isBearishTrendStarted    = false
@@ -3360,6 +3344,12 @@ deleteTradeVisuals(TradeVisuals visuals) =>
     label.delete(visuals.tp3Label)
     line.delete(visuals.tp4Line)
     label.delete(visuals.tp4Label)
+    if not na(visuals.trailDots)
+        int _tdSz = array.size(visuals.trailDots)
+        if _tdSz > 0
+            for _j = _tdSz - 1 to 0
+                label.delete(array.get(visuals.trailDots, _j))
+            array.clear(visuals.trailDots)
 
 generateTradeVisuals(Settings settings, TradeLogic trade, TradeVisuals visuals) =>
     int msPerDay = 86400000
@@ -3456,6 +3446,24 @@ updateTradeVisuals(Settings settings, TradeLogic trade, TradeVisuals visuals) =>
         else
             label.set_xy(visuals.tp4Label, na, na)
             updateLine(visuals.tp4Line, trade.startBarIndex, na)
+
+        // Per-trade EMA Trailing SL dots: appear only while trade is active & trailing, deleted on closure/invalidation
+        if trade.hasHitEntry and trade.trailingSLActivated and not na(visuals.entryMarkerLine)
+            if na(visuals.trailDots)
+                visuals.trailDots := array.new<label>()
+            float _trailY  = isHighVol ? fMedEMA : fShortEMA
+            bool _isLongTr = str.contains(str.upper(trade.tradeDirection), 'LONG')
+            color _dotCol  = _isLongTr ? #00E676 : #FF5252
+            if not na(_trailY)
+                int _sz = array.size(visuals.trailDots)
+                label _curDot = _sz > 0 ? array.get(visuals.trailDots, _sz - 1) : na
+                if not na(_curDot) and label.get_x(_curDot) == bar_index
+                    label.set_y(_curDot, _trailY)
+                    label.set_textcolor(_curDot, _dotCol)
+                else
+                    if _sz >= 150
+                        label.delete(array.shift(visuals.trailDots))
+                    array.push(visuals.trailDots, label.new(bar_index, _trailY, '●', xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_center, color = color.rgb(255, 255, 255, 100), textcolor = _dotCol, size = size.tiny))
 
 signalLabelUpdate(Settings settings, TradeLogic trade, TradeVisuals visuals) =>
     0 
@@ -4009,8 +4017,6 @@ float rangeTrailingSL   = 0.0
 
 // ⬇️ THIS FUNCTION DEFINITION WAS MISSING — PASTE THIS HERE:
 processTradeArray(Settings settings, array<TradeLogic> sessionsArr, array<TradeVisuals> visualsArr, string z1, string dX, string mX, string d1_message, bool triggerTrailingSL, float rangeTrailingSL) =>
-    bool hasActiveTrail = false
-    bool isTrailLong    = false
     if array.size(sessionsArr) > 0
         for i = array.size(sessionsArr) - 1 to 0
             TradeLogic trade = array.get(sessionsArr, i)
@@ -4036,36 +4042,21 @@ processTradeArray(Settings settings, array<TradeLogic> sessionsArr, array<TradeV
             if not trade.isClosed
                 updateTradeVisuals(settings, trade, vis)
                 signalLabelUpdate(settings, trade, vis)
-                if trade.trailingSLActivated and trade.hasHitEntry
-                    hasActiveTrail := true
-                    isTrailLong    := str.contains(str.upper(trade.tradeDirection), 'LONG')
             else
-                // Finalize upon closure & cleanly delete visuals
+                // Finalize upon closure & cleanly delete visuals (including EMA Trailing SL dots)
                 string closePayload = finalizeTrade(settings, trade, z1, dX, mX, d1_message)
                 deleteTradeVisuals(vis) 
                 TradeLogic   _removedTrade = array.remove(sessionsArr, i)
                 TradeVisuals _removedVis   = array.remove(visualsArr, i)
                 signalLabelUpdate(settings, trade, vis)
-    [hasActiveTrail, isTrailLong]
 
-// ⬇️ TRACK ACTIVE TRAILING ACROSS ALL STRATEGY SESSIONS:
-[trailMissileActive, trailMissileLong]     = processTradeArray(settings, missileSessions,    missileVisualsArr,    z1, dX, mX, d1_message, triggerTrailingSL, rangeTrailingSL)
-[trailScalpActive, trailScalpLong]         = processTradeArray(settings, scalpSessions,      scalpVisualsArr,      z1, dX, mX, d1_message, triggerTrailingSL, rangeTrailingSL)
-[trailCurrentActive, trailCurrentLong]     = processTradeArray(settings, currentSessions,    currentVisualsArr,    z1, dX, mX, d1_message, triggerTrailingSL, rangeTrailingSL)
-[trailDivActive, trailDivLong]             = processTradeArray(settings, divergenceSessions, divergenceVisualsArr, z1, dX, mX, d1_message, triggerTrailingSL, rangeTrailingSL)
-[trailHiddenDivActive, trailHiddenDivLong] = processTradeArray(settings, hiddenDivSessions,  hiddenDivVisualsArr,  z1, dX, mX, d1_message, triggerTrailingSL, rangeTrailingSL)
-[trailExtRevActive, trailExtRevLong]       = processTradeArray(settings, extremeRevSessions, extremeRevVisualsArr, z1, dX, mX, d1_message, triggerTrailingSL, rangeTrailingSL)
-
-bool isTrailingActive = trailMissileActive or trailScalpActive or trailCurrentActive or trailDivActive or trailHiddenDivActive or trailExtRevActive
-bool isTrailingLong   = (trailMissileActive and trailMissileLong) or (trailScalpActive and trailScalpLong) or (trailCurrentActive and trailCurrentLong) or (trailDivActive and trailDivLong) or (trailHiddenDivActive and trailHiddenDivLong) or (trailExtRevActive and trailExtRevLong)
-
-// ── Update var sentinels (read by EMA plots at line ~548 on the NEXT bar — 1-bar lag, visually imperceptible) ──
-// Active trailing EMA: fMedEMA (32) in high-vol regime (wide buffer, avoids premature stop-out), fShortEMA (13) in normal-vol regime (tight lock-in)
-_emaTrailActive := isTrailingActive
-_emaTrailLong   := isTrailingLong
-_emaHighVolBit  := isHighVol
-// activeCoreTrailEMA is used internally by processTradeArray for SL ratchet calculations
-float activeCoreTrailEMA = isHighVol ? fMedEMA : fShortEMA
+// ⬇️ PROCESS ALL STRATEGY SESSIONS:
+processTradeArray(settings, missileSessions,    missileVisualsArr,    z1, dX, mX, d1_message, triggerTrailingSL, rangeTrailingSL)
+processTradeArray(settings, scalpSessions,      scalpVisualsArr,      z1, dX, mX, d1_message, triggerTrailingSL, rangeTrailingSL)
+processTradeArray(settings, currentSessions,    currentVisualsArr,    z1, dX, mX, d1_message, triggerTrailingSL, rangeTrailingSL)
+processTradeArray(settings, divergenceSessions, divergenceVisualsArr, z1, dX, mX, d1_message, triggerTrailingSL, rangeTrailingSL)
+processTradeArray(settings, hiddenDivSessions,  hiddenDivVisualsArr,  z1, dX, mX, d1_message, triggerTrailingSL, rangeTrailingSL)
+processTradeArray(settings, extremeRevSessions, extremeRevVisualsArr, z1, dX, mX, d1_message, triggerTrailingSL, rangeTrailingSL)
 
 
 // ====================================================================
