@@ -3112,7 +3112,7 @@ sendAlert(Settings settings, TradeLogic trade, string z1_zone, string dX, string
     string tradeStatusStr = not trade.hasHitEntry ? "ACTIVE LIMIT" : "OPEN"
 
     // AST OPTIMIZATION: Concatenate outer braces to avoid Pine Script str.format escape bugs!
-    string _ePay = '{' + str.format(
+    string _ePay = '{"timeframe":"' + timeframe.period + '",' + str.format(
          '"trigger":"TradeOpen","secret":"{0}","symbol":"{1}","type":"{2}","status":"{3}","entryPrice":"{4}","slLevel":"{5}","tpLevel":"{6}","zone":"{7}","opening_bias":"{8}","day_type":"{9}","dayType":"{8}","marketType":"{9}","tradeMessage":"{10}","entryTime":"{11}","entryDate":"{12}","trade_id":"{13}","is_confluence":{14},"confluence_type":"{15}","fire_zone":"{16}","is_ncpr":{17},"is_inside_cpr":{18},"dtc":"{19}","dbc":"{20}","prev_range":"{21}","cpr_width":"{22}","is_nva":{23},"is_rejection":{24},"is_continuation":{25},"c1":"{26}","vah":"{27}","val":"{28}","va_width":"{29}"',
          webhook_secret, syminfo.ticker, trade.tradeDirection, tradeStatusStr, 
          str.tostring(trade.entryLevel, format.mintick), str.tostring(trade.slLevel, format.mintick), str.tostring(trade.tp1Level, format.mintick), 
@@ -3139,7 +3139,7 @@ sendTrailingSLAlert(Settings settings, TradeLogic trade, string z1_zone, string 
     string valStr       = str.tostring(VAL, format.mintick)
     string vaWidthStr   = str.tostring(vaWidth, format.mintick)
 
-    string _tPay = '{' + str.format(
+    string _tPay = '{"timeframe":"' + timeframe.period + '",' + str.format(
          '"trigger":"TrailingSLUpdate","secret":"{0}","symbol":"{1}","type":"{2}","status":"{3}","entryPrice":"{4}","slLevel":"{5}","tpLevel":"{6}","zone":"{7}","opening_bias":"{8}","day_type":"{9}","dayType":"{8}","marketType":"{9}","tradeMessage":"{10}","entryTime":"{11}","entryDate":"{12}","trade_id":"{13}","is_ncpr":{14},"is_inside_cpr":{15},"dtc":"{16}","dbc":"{17}","prev_range":"{18}","cpr_width":"{19}","is_nva":{20},"is_rejection":{21},"is_continuation":{22},"c1":"{23}","vah":"{24}","val":"{25}","va_width":"{26}"',
          webhook_secret, syminfo.ticker, trade.tradeDirection, 'Trailing Stop', 
          str.tostring(trade.entryLevel, format.mintick), str.tostring(trade.slLevel, format.mintick), str.tostring(trade.tp1Level, format.mintick), 
@@ -3468,7 +3468,7 @@ finalizeTrade(Settings settings, TradeLogic trade, string z1_zone, string dX, st
     string vaWidthStr   = str.tostring(vaWidth, format.mintick)
 
     // ✅ Includes "trigger":"TradeClose", entryDate, closeDate, trade_id & mintick price formatting
-    string _oPay = '{' + str.format(
+    string _oPay = '{"timeframe":"' + timeframe.period + '",' + str.format(
          '"trigger":"TradeClose","secret":"{0}","symbol":"{1}","type":"{2}","status":"{3}","entryPrice":"{4}","closePrice":"{5}","slLevel":"{6}","tpLevel":"{7}","pnlAmount":"{8}","pnlPercent":"{9}","rMultiple":"{10}","zone":"{11}","opening_bias":"{12}","day_type":"{13}","dayType":"{12}","marketType":"{13}","tradeMessage":"{14}","entryTime":"{15}","closeTime":"{16}","rawText":"{17}","entryDate":"{18}","closeDate":"{19}","trade_id":"{20}","is_ncpr":{21},"is_inside_cpr":{22},"dtc":"{23}","dbc":"{24}","prev_range":"{25}","cpr_width":"{26}","is_nva":{27},"is_rejection":{28},"is_continuation":{29}"',
          webhook_secret, syminfo.ticker, trade.tradeDirection, _outcome, 
          str.tostring(trade.entryLevel, format.mintick), str.tostring(safeClosePrice, format.mintick), str.tostring(trade.slLevel, format.mintick), str.tostring(trade.tp1Level, format.mintick), 
@@ -4065,7 +4065,7 @@ if Fire_Alert and enable_alerts
     float fireSl     = isFireDiv ? (isFireLong ? (str.contains(fireActiveSignal, 'HIDDEN') ? (not na(lastHiddenBullDivLow) ? math.round_to_mintick(lastHiddenBullDivLow - fireSlDist) : math.round_to_mintick(fireEntry - fireSlDist)) : (not na(lastRegBullDivLow) ? math.round_to_mintick(lastRegBullDivLow - fireSlDist) : math.round_to_mintick(fireEntry - fireSlDist))) : (str.contains(fireActiveSignal, 'HIDDEN') ? (not na(lastHiddenBearDivHigh) ? math.round_to_mintick(lastHiddenBearDivHigh + fireSlDist) : math.round_to_mintick(fireEntry + fireSlDist)) : (not na(lastRegBearDivHigh) ? math.round_to_mintick(lastRegBearDivHigh + fireSlDist) : math.round_to_mintick(fireEntry + fireSlDist)))) : (isFireLong ? math.round_to_mintick(low - 0.50 * atrValue) : math.round_to_mintick(high + 0.50 * atrValue))
     float fireTp     = isFireLong ? math.round_to_mintick(fireEntry + tp1AtrMultInput * atrValue) : math.round_to_mintick(fireEntry - tp1AtrMultInput * atrValue)
     string fireStatus = isFireDiv ? "ACTIVE LIMIT" : "OPEN"
-    string _firePay = '{' + str.format(
+    string _firePay = '{"timeframe":"' + timeframe.period + '",' + str.format(
          '"trigger":"FireAlert","secret":"{0}","symbol":"{1}","type":"{2}","status":"' + fireStatus + '","entryPrice":"{3}","slLevel":"{4}","tpLevel":"{5}","zone":"{6}","opening_bias":"{7}","day_type":"{8}","dayType":"{7}","marketType":"{8}","tradeMessage":"{9}","entryTime":"{10}","fire_zone":"{11}","is_ncpr":{12},"is_inside_cpr":{13},"dtc":"{14}","dbc":"{15}","prev_range":"{16}","cpr_width":"{17}","is_nva":{18},"is_rejection":{19},"is_continuation":{20},"c1":"{21}","vah":"{22}","val":"{23}","va_width":"{24}"',
          webhook_secret, syminfo.ticker, fireActiveSignal, 
          str.tostring(fireEntry, format.mintick), 
@@ -4084,7 +4084,7 @@ alertcondition(Fire_Alert, title = 'TLCS Confluence Alert (Any Signal + Zone)', 
 bool isNewDaySession = ta.change(time('D')) != 0
 bool isNewRejectionSetup = ta.change(REJECTIONDAY) and REJECTIONDAY
 if isNewDaySession or isNewRejectionSetup
-    string _scPay = '{' + str.format(
+    string _scPay = '{"timeframe":"' + timeframe.period + '",' + str.format(
          '"trigger":"ScreenerUpdate","secret":"{0}","symbol":"{1}","type":"SCREENER SETUP","status":"WATCHLIST","opening_bias":"{2}","day_type":"{3}","dayType":"{2}","marketType":"{3}","entryTime":"{4}","is_ncpr":{5},"is_inside_cpr":{6},"dtc":"{7}","dbc":"{8}","prev_range":"{9}","cpr_width":"{10}","is_nva":{11},"is_rejection":{12},"is_continuation":{13},"c1":"{14}","vah":"{15}","val":"{16}","va_width":"{17}"',
          webhook_secret, syminfo.ticker, dX, mX, str.tostring(time),
          isNcprStr, isInsideStr, dtcStr, dbcStr, prevRangeStr, cprWidthStr,

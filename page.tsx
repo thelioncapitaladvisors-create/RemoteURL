@@ -6338,7 +6338,8 @@ function MobileScreensaver() {
     contSubFilter?: 'ALL' | 'BULLISH' | 'BEARISH',
     fireSubFilter?: 'ALL' | 'BULLISH' | 'BEARISH',
     liveActionOnly?: boolean,
-    watchlistOnly?: boolean
+    watchlistOnly?: boolean,
+    overrideRawPool?: Signal[]
   ) => {
     const cleanSym = (s: string) => (s || '').replace(/^(NSE_DLY|NSE|MCX|NYMEX|COMEX|BINANCE|TVC|SGX):/i, '').replace(/1!$/, '').replace(/!$/, '').trim();
 
@@ -6446,8 +6447,8 @@ function MobileScreensaver() {
       return { allowed: true, cleanSym: c, marketCategory: cat as any, baseCommodity: c };
     };
 
-    // Source signals: strictly honors active engine source (TradingView Webhook vs DhanHQ BlackBox)
-    const rawSignalsPool = engineSource === 'TV' ? signals : dhanBlackboxSignals;
+    // Source signals: honor overrideRawPool when provided (e.g. engine-independent 1D Swing signals on INSIGHTS)
+    const rawSignalsPool = overrideRawPool || (engineSource === 'TV' ? signals : dhanBlackboxSignals);
 
     // 1. Strictly filter signals by institutional setup type
     const eligibleSignals = rawSignalsPool.filter(s => {
@@ -7402,6 +7403,10 @@ function MobileScreensaver() {
   }, []);
 
   const { liveSignalsAssets, liveSignalsStats } = useMemo(() => {
+    // Swing signals on INSIGHTS are strictly independent of WEBHOOK SIGNALS / BLACK BOX toggles
+    const insightsCombinedPool = activeTab === 'INSIGHTS'
+      ? Array.from(new Map([...signals, ...dhanBlackboxSignals].map(s => [s.id || `${s.symbol}_${s.signal_ts || s.created_at}_${s.type}`, s])).values())
+      : undefined;
     const { assets } = extractDhanScreenerAssets(
       'ALL_LIVE',
       liveSignalsMarketFilter,
@@ -7414,7 +7419,8 @@ function MobileScreensaver() {
       undefined,
       undefined,
       true, // liveActionOnly: strictly retains ACTIVE LIMIT and LIVE condition trades
-      false
+      false,
+      insightsCombinedPool
     );
 
     // Timeframe separation: On INSIGHTS tab, exclusively retain Daily (1D Swing) execution signals.
@@ -7494,7 +7500,7 @@ function MobileScreensaver() {
         vcprTouchCount,
       }
     };
-  }, [extractDhanScreenerAssets, liveSignalsMarketFilter, liveSignalsDirectionFilter, liveSignalsSessionFilter, activeTab, matchLiveAssetToCategory]);
+  }, [extractDhanScreenerAssets, liveSignalsMarketFilter, liveSignalsDirectionFilter, liveSignalsSessionFilter, activeTab, matchLiveAssetToCategory, signals, dhanBlackboxSignals]);
 
   const filteredLiveSignals = useMemo(() => {
     return liveSignalsAssets.filter(a => {
