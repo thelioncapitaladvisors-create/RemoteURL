@@ -2963,6 +2963,10 @@ float tp1AtrMultInput  = input.float(title = 'TP1 ATR Mult', defval = 2.5, step 
 float tp2AtrMultInput  = input.float(title = 'TP2 ATR Mult', defval = 4.0, step = 0.1, group = 'TAKE_PROFITS')
 float tp3AtrMultInput  = input.float(title = 'TP3 ATR Mult', defval = 6.5, step = 0.1, group = 'TAKE_PROFITS')
 float tp4AtrMultInput  = input.float(title = 'TP4 ATR Mult', defval = 8.0, step = 0.1, group = 'TAKE_PROFITS')
+float divTp1AtrMultInput = input.float(title = 'Div TP1 ATR Mult', defval = 2.0, step = 0.1, group = 'TAKE_PROFITS')
+float divTp2AtrMultInput = input.float(title = 'Div TP2 ATR Mult', defval = 3.5, step = 0.1, group = 'TAKE_PROFITS')
+float divTp3AtrMultInput = input.float(title = 'Div TP3 ATR Mult', defval = 5.0, step = 0.1, group = 'TAKE_PROFITS')
+float divTp4AtrMultInput = input.float(title = 'Div TP4 ATR Mult', defval = 7.0, step = 0.1, group = 'TAKE_PROFITS')
 
 float atrValue = ta.atr(atrLengthInput)
 float atrSma20 = ta.sma(atrValue, 20)
