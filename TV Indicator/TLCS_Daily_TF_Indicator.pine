@@ -6,7 +6,7 @@
 // ====================================================================
 
 //@version=6
-indicator('TLCS Daily TF Signals', shorttitle = 'TLCS DTF v5.0', overlay = true, max_lines_count = 500, max_labels_count = 500, max_bars_back = 500)
+indicator('TLCS Daily TF Signals', shorttitle = 'TLCS DTF v1.0', overlay = true, max_lines_count = 500, max_labels_count = 500, max_bars_back = 500)
 
 // ──── 1. INPUTS & CONFIGURATION ──────────────────────────────────────
 group_gen   = 'General & Webhook'
@@ -34,9 +34,13 @@ show_missile   = input.bool(true, 'Show Missile (▲ / ▼)', group = group_sigs
 show_scalp     = input.bool(true, 'Show Scalp (◆)', group = group_sigs)
 
 group_risk  = 'Trade Management (ATR Multipliers)'
-slAtrMultInput  = input.float(1.5, 'Stop Loss ATR Multiplier', group = group_risk)
-tp1AtrMultInput = input.float(2.0, 'TP1 ATR Multiplier', group = group_risk)
-tp2AtrMultInput = input.float(3.0, 'TP2 ATR Multiplier', group = group_risk)
+slAtrMultInput   = input.float(1.5, 'Stop Loss ATR Multiplier', step = 0.1, group = group_risk)
+tp1AtrMultInput  = input.float(2.0, 'TP1 ATR Multiplier', step = 0.1, group = group_risk)
+tp2AtrMultInput  = input.float(3.0, 'TP2 ATR Multiplier', step = 0.1, group = group_risk)
+tp3AtrMultInput  = input.float(5.0, 'TP3 ATR Multiplier', step = 0.1, group = group_risk)
+tp4AtrMultInput  = input.float(7.0, 'TP4 ATR Multiplier', step = 0.1, group = group_risk)
+show_trade_levels = input.bool(true, 'Show Associated Trade Levels (Entry / SL / TP1-TP4)', group = group_risk)
+show_trade_bars   = input.int(45, 'Show Trade Levels for Last X Daily Bars', minval = 5, maxval = 365, group = group_risk)
 
 // ──── 2. WEEKLY PIVOT LEVELS (MTF Framework for Daily Charts) ────────
 // Prior Week Historical OHLC
@@ -617,13 +621,13 @@ bool JustScalpBuy    = ScalpBuy and not LightningBuy and not DivergenceBuy and n
 bool JustScalpSell   = ScalpSell and not LightningSell and not DivergenceSell and not HiddenDivSell and not ExtremeReversalSell
 
 // ──── 9. ON-CHART VISUAL PLOTTINGS (Zero Squashing Mandate) ──────────
-// Regular Divergence (D) - Plots in 100% agreement with Oscillator
-plotshape(show_div and (rawBullishDiv or DivergenceBuy),   title = 'Bullish Regular Divergence (D)', style = shape.labelup,   location = location.belowbar, color = color.lime,   text = 'D', textcolor = color.black, size = size.small)
-plotshape(show_div and (rawBearishDiv or DivergenceSell),  title = 'Bearish Regular Divergence (D)', style = shape.labeldown, location = location.abovebar, color = color.maroon, text = 'D', textcolor = color.white, size = size.small)
+// Regular Divergence (D)
+plotshape(show_div and DivergenceBuy,  title = 'Bullish Regular Divergence (D)', style = shape.labelup,   location = location.belowbar, color = color.lime,   text = 'D', textcolor = color.black, size = size.small)
+plotshape(show_div and DivergenceSell, title = 'Bearish Regular Divergence (D)', style = shape.labeldown, location = location.abovebar, color = color.maroon, text = 'D', textcolor = color.white, size = size.small)
 
-// Hidden Divergence (H) - Plots in 100% agreement with Oscillator
-plotshape(show_div and (rawBullishHiddenDiv or HiddenDivBuy),  title = 'Bullish Hidden Divergence (H)',  style = shape.labelup,   location = location.belowbar, color = color.teal,   text = 'H', textcolor = color.white, size = size.small)
-plotshape(show_div and (rawBearishHiddenDiv or HiddenDivSell), title = 'Bearish Hidden Divergence (H)',  style = shape.labeldown, location = location.abovebar, color = color.orange, text = 'H', textcolor = color.black, size = size.small)
+// Hidden Divergence (H)
+plotshape(show_div and HiddenDivBuy,   title = 'Bullish Hidden Divergence (H)',  style = shape.labelup,   location = location.belowbar, color = color.teal,   text = 'H', textcolor = color.white, size = size.small)
+plotshape(show_div and HiddenDivSell,  title = 'Bearish Hidden Divergence (H)',  style = shape.labeldown, location = location.abovebar, color = color.orange, text = 'H', textcolor = color.black, size = size.small)
 
 // Lightning (★ ⚡)
 plotchar(show_lightning and LightningBuy,  title = 'Lightning Buy (★)',  char = '★', location = location.belowbar, color = color.teal,   size = size.normal)
@@ -643,81 +647,390 @@ plotshape(show_missile and JustMissileSell, title = 'Short Missile', style = sha
 plotshape(show_scalp and JustScalpBuy,  title = 'Long Scalp',  style = shape.diamond, location = location.belowbar, color = color.green, size = size.small)
 plotshape(show_scalp and JustScalpSell, title = 'Short Scalp', style = shape.diamond, location = location.abovebar, color = color.red,   size = size.small)
 
-// ──── 10. WEBHOOK ALERT DISPATCHER (1D Swing Signals for INSIGHTS) ────
-f_dispatch_alert(string sigName, string sigDir, float entryP, float slP, float tpP, string setupId, string sigStatus = 'LIVE') =>
-    string timeUTCStr = str.format_time(time, 'yyyy-MM-dd HH:mm:ss', 'UTC')
-    string alertPayload = '{' +
-         '"secret":"' + webhook_secret + '",' +
-         '"symbol":"' + syminfo.ticker + '",' +
-         '"type":"' + sigDir + '",' +
-         '"signal":"' + sigName + '",' +
-         '"status":"' + sigStatus + '",' +
-         '"timeframe":"1D",' +
-         '"interval":"1D",' +
-         '"price":' + str.tostring(entryP, '#.##') + ',' +
-         '"entryPrice":' + str.tostring(entryP, '#.##') + ',' +
-         '"slLevel":' + str.tostring(slP, '#.##') + ',' +
-         '"tpLevel":' + str.tostring(tpP, '#.##') + ',' +
-         '"wp":' + str.tostring(wP, '#.##') + ',' +
-         '"wtc":' + str.tostring(wTopCPR, '#.##') + ',' +
-         '"wbc":' + str.tostring(wBotCPR, '#.##') + ',' +
-         '"wvah":' + str.tostring(wVAH, '#.##') + ',' +
-         '"wval":' + str.tostring(wVAL, '#.##') + ',' +
-         '"timeUTC":"' + timeUTCStr + '",' +
-         '"setupId":"' + setupId + '",' +
-         '"marketType":"SWING_1D"' +
-         '}'
-    alert(alertPayload, alert.freq_once_per_bar_close)
+// ──── 10. ASSOCIATED TRADE LEVELS ON CHART & REAL-TIME WEBHOOK SYNC ──
+type DtfTrade
+    string sigName
+    string tradeDirection
+    string setupId
+    bool   isLong
+    bool   isLimitOrder
+    bool   hasHitEntry
+    int    startBarIndex
+    int    entryTime
+    int    originalEntryTime
+    float  entryLevel
+    float  slLevel
+    float  tp1Level
+    float  tp2Level
+    float  tp3Level
+    float  tp4Level
+    bool   tp1Triggered        = false
+    bool   tp2Triggered        = false
+    bool   tp3Triggered        = false
+    bool   tp4Triggered        = false
+    bool   trailingSLActivated = false
+    bool   slTriggered         = false
+    bool   isClosed            = false
+    float  closeLevel          = na
+    string closeReason         = ''
 
-if enable_alert
-    // Average candle size of last 10 candles for DIV_SL_0.5_AVG10 mandate
-    float avgCandleSize10 = ta.sma(high - low, 10)
-    float divSlDist = 0.5 * avgCandleSize10
+type DtfVisuals
+    line     entryLine      = na
+    label    entryLabel     = na
+    line     slLine         = na
+    label    slLabel        = na
+    line     tp1Line        = na
+    label    tp1Label       = na
+    line     tp2Line        = na
+    label    tp2Label       = na
+    line     tp3Line        = na
+    label    tp3Label       = na
+    line     tp4Line        = na
+    label    tp4Label       = na
+    linefill entryTp1Fill   = na
+    linefill slEntryFill    = na
+    linefill tp1Tp2Fill     = na
+    linefill tp2Tp3Fill     = na
+    linefill tp3Tp4Fill     = na
 
-    // Regular Divergence (Confirmation Midpoint Entry & Confirmation Candle SL)
-    if DivergenceBuy
-        float divEntry = math.round_to_mintick((high + low) / 2.0)
-        float divSl    = math.round_to_mintick(low - divSlDist)
-        float divTp1   = math.round_to_mintick(divEntry + tp1AtrMultInput * atrValue)
-        f_dispatch_alert('REGULAR DIVERGENCE', 'LONG', divEntry, divSl, divTp1, 'REGULAR_DIV', 'ACTIVE LIMIT')
-    if DivergenceSell
-        float divEntry = math.round_to_mintick((high + low) / 2.0)
-        float divSl    = math.round_to_mintick(high + divSlDist)
-        float divTp1   = math.round_to_mintick(divEntry - tp1AtrMultInput * atrValue)
-        f_dispatch_alert('REGULAR DIVERGENCE', 'SHORT', divEntry, divSl, divTp1, 'REGULAR_DIV', 'ACTIVE LIMIT')
+f_dtf_update_line(line id, int startBar, float level) =>
+    if not na(id)
+        if na(level)
+            line.set_x1(id, na)
+            line.set_y1(id, na)
+            line.set_x2(id, na)
+            line.set_y2(id, na)
+        else
+            line.set_x1(id, startBar)
+            line.set_y1(id, level)
+            line.set_x2(id, bar_index)
+            line.set_y2(id, level)
 
-    // Hidden Divergence (Confirmation Midpoint Entry & Confirmation Candle SL)
-    if HiddenDivBuy
-        float divEntry = math.round_to_mintick((high + low) / 2.0)
-        float divSl    = math.round_to_mintick(low - divSlDist)
-        float divTp1   = math.round_to_mintick(divEntry + tp1AtrMultInput * atrValue)
-        f_dispatch_alert('HIDDEN DIVERGENCE', 'LONG', divEntry, divSl, divTp1, 'HIDDEN_DIV', 'ACTIVE LIMIT')
-    if HiddenDivSell
-        float divEntry = math.round_to_mintick((high + low) / 2.0)
-        float divSl    = math.round_to_mintick(high + divSlDist)
-        float divTp1   = math.round_to_mintick(divEntry - tp1AtrMultInput * atrValue)
-        f_dispatch_alert('HIDDEN DIVERGENCE', 'SHORT', divEntry, divSl, divTp1, 'HIDDEN_DIV', 'ACTIVE LIMIT')
+f_dtf_delete_visuals(DtfVisuals vis) =>
+    linefill.delete(vis.entryTp1Fill)
+    linefill.delete(vis.slEntryFill)
+    linefill.delete(vis.tp1Tp2Fill)
+    linefill.delete(vis.tp2Tp3Fill)
+    linefill.delete(vis.tp3Tp4Fill)
+    line.delete(vis.entryLine)
+    label.delete(vis.entryLabel)
+    line.delete(vis.slLine)
+    label.delete(vis.slLabel)
+    line.delete(vis.tp1Line)
+    label.delete(vis.tp1Label)
+    line.delete(vis.tp2Line)
+    label.delete(vis.tp2Label)
+    line.delete(vis.tp3Line)
+    label.delete(vis.tp3Label)
+    line.delete(vis.tp4Line)
+    label.delete(vis.tp4Label)
 
-    // Lightning (Option B: Structural Candle Extreme SL)
-    if LightningBuy
-        f_dispatch_alert('LIGHTNING', 'LONG', close, low - 0.50 * atrValue, close + tp1AtrMultInput * atrValue, 'LIGHTNING')
-    if LightningSell
-        f_dispatch_alert('LIGHTNING', 'SHORT', close, high + 0.50 * atrValue, close - tp1AtrMultInput * atrValue, 'LIGHTNING')
+f_dtf_init_visuals(DtfTrade tr, DtfVisuals vis) =>
+    bool isRecent = (last_bar_index - tr.startBarIndex) <= show_trade_bars
+    if show_trade_levels and isRecent
+        int lblX = int(math.min(bar_index, tr.startBarIndex) - 2)
+        string eIcon = not tr.hasHitEntry ? '⏳ ' : str.contains(tr.sigName, 'LIGHTNING') ? '⚡ ' : '🔰 '
+        vis.entryLine  := line.new(tr.startBarIndex, tr.entryLevel, bar_index, tr.entryLevel, color = color.new(#2563eb, 15), style = line.style_solid, width = 2)
+        vis.entryLabel := label.new(lblX, tr.entryLevel, eIcon + str.tostring(tr.entryLevel, format.mintick), style = label.style_label_right, color = color.rgb(255, 255, 255, 100), textcolor = color.navy, size = size.small)
 
-    // Extreme Reversal (Option B: Structural Candle Extreme SL)
-    if ExtremeReversalBuy
-        f_dispatch_alert('EXTREME REVERSAL', 'LONG', close, low - 0.50 * atrValue, close + tp1AtrMultInput * atrValue, 'EXTREME_REVERSAL')
-    if ExtremeReversalSell
-        f_dispatch_alert('EXTREME REVERSAL', 'SHORT', close, high + 0.50 * atrValue, close - tp1AtrMultInput * atrValue, 'EXTREME_REVERSAL')
+        vis.slLine     := line.new(tr.startBarIndex, tr.slLevel, bar_index, tr.slLevel, color = color.red, style = line.style_dotted, width = 2)
+        vis.slLabel    := label.new(lblX, tr.slLevel, '⛔ ' + str.tostring(tr.slLevel, format.mintick), style = label.style_label_right, color = color.rgb(255, 255, 255, 100), textcolor = color.red, size = size.small)
 
-    // Missile (Option B: Structural Candle Extreme SL)
-    if JustMissileBuy
-        f_dispatch_alert('MISSILE', 'LONG', close, low - 0.50 * atrValue, close + tp1AtrMultInput * atrValue, 'MISSILE')
-    if JustMissileSell
-        f_dispatch_alert('MISSILE', 'SHORT', close, high + 0.50 * atrValue, close - tp1AtrMultInput * atrValue, 'MISSILE')
+        vis.tp1Line    := line.new(tr.startBarIndex, tr.tp1Level, bar_index, tr.tp1Level, color = color.green, style = line.style_dotted, width = 2)
+        vis.tp1Label   := label.new(lblX, tr.tp1Level, '🎯 ' + str.tostring(tr.tp1Level, format.mintick), style = label.style_label_right, color = color.rgb(255, 255, 255, 100), textcolor = color.green, size = size.small)
 
-    // Scalp (Option B: Structural Candle Extreme SL)
-    if JustScalpBuy
-        f_dispatch_alert('SCALP', 'LONG', close, low - 0.50 * atrValue, close + tp1AtrMultInput * atrValue, 'SCALP')
-    if JustScalpSell
-        f_dispatch_alert('SCALP', 'SHORT', close, high + 0.50 * atrValue, close - tp1AtrMultInput * atrValue, 'SCALP')
+        vis.tp2Line    := line.new(na, na, na, na, color = color.green, style = line.style_dotted, width = 2)
+        vis.tp2Label   := label.new(na, na, '', style = label.style_label_right, color = color.rgb(255, 255, 255, 100), textcolor = color.green, size = size.small)
+
+        vis.tp3Line    := line.new(na, na, na, na, color = color.green, style = line.style_dotted, width = 2)
+        vis.tp3Label   := label.new(na, na, '', style = label.style_label_right, color = color.rgb(255, 255, 255, 100), textcolor = color.green, size = size.small)
+
+        vis.tp4Line    := line.new(na, na, na, na, color = color.green, style = line.style_dotted, width = 2)
+        vis.tp4Label   := label.new(na, na, '', style = label.style_label_right, color = color.rgb(255, 255, 255, 100), textcolor = color.green, size = size.small)
+
+        vis.entryTp1Fill := linefill.new(vis.entryLine, vis.tp1Line, color = color.new(color.teal, 95))
+        vis.slEntryFill  := linefill.new(vis.slLine, vis.entryLine, color = color.new(color.red, 95))
+        vis.tp1Tp2Fill   := linefill.new(vis.tp1Line, vis.tp2Line, color = color.new(color.teal, 95))
+        vis.tp2Tp3Fill   := linefill.new(vis.tp2Line, vis.tp3Line, color = color.new(color.teal, 95))
+        vis.tp3Tp4Fill   := linefill.new(vis.tp3Line, vis.tp4Line, color = color.new(color.teal, 95))
+
+f_dtf_update_visuals(DtfTrade tr, DtfVisuals vis) =>
+    if tr.isClosed
+        f_dtf_delete_visuals(vis)
+    else
+        if na(vis.entryLine) and show_trade_levels
+            f_dtf_init_visuals(tr, vis)
+        if not na(vis.entryLine)
+            int lblX = int(math.min(bar_index, tr.startBarIndex) - 2)
+            string eIcon = not tr.hasHitEntry ? '⏳ ' : str.contains(tr.sigName, 'LIGHTNING') ? '⚡ ' : '🔰 '
+            label.set_xy(vis.entryLabel, lblX, tr.entryLevel)
+            label.set_text(vis.entryLabel, eIcon + str.tostring(tr.entryLevel, format.mintick))
+            f_dtf_update_line(vis.entryLine, tr.startBarIndex, tr.entryLevel)
+
+            label.set_xy(vis.slLabel, lblX, tr.slLevel)
+            label.set_text(vis.slLabel, '⛔ ' + str.tostring(tr.slLevel, format.mintick))
+            f_dtf_update_line(vis.slLine, tr.startBarIndex, tr.slLevel)
+
+            if tr.tp1Triggered
+                label.set_xy(vis.tp1Label, lblX, tr.tp1Level)
+                label.set_text(vis.tp1Label, '✅ ' + str.tostring(tr.tp1Level, format.mintick))
+                f_dtf_update_line(vis.tp1Line, tr.startBarIndex, na)
+            else
+                label.set_xy(vis.tp1Label, lblX, tr.tp1Level)
+                label.set_text(vis.tp1Label, '🎯 ' + str.tostring(tr.tp1Level, format.mintick))
+                f_dtf_update_line(vis.tp1Line, tr.startBarIndex, tr.tp1Level)
+
+            if tr.tp2Triggered
+                label.set_xy(vis.tp2Label, lblX, tr.tp2Level)
+                label.set_text(vis.tp2Label, '✅ ' + str.tostring(tr.tp2Level, format.mintick))
+                f_dtf_update_line(vis.tp2Line, tr.startBarIndex, na)
+            else if tr.tp1Triggered
+                label.set_xy(vis.tp2Label, lblX, tr.tp2Level)
+                label.set_text(vis.tp2Label, '🎯 ' + str.tostring(tr.tp2Level, format.mintick))
+                f_dtf_update_line(vis.tp2Line, tr.startBarIndex, tr.tp2Level)
+            else
+                label.set_xy(vis.tp2Label, na, na)
+                f_dtf_update_line(vis.tp2Line, tr.startBarIndex, na)
+
+            if tr.tp3Triggered
+                label.set_xy(vis.tp3Label, lblX, tr.tp3Level)
+                label.set_text(vis.tp3Label, '✅ ' + str.tostring(tr.tp3Level, format.mintick))
+                f_dtf_update_line(vis.tp3Line, tr.startBarIndex, na)
+            else if tr.tp2Triggered
+                label.set_xy(vis.tp3Label, lblX, tr.tp3Level)
+                label.set_text(vis.tp3Label, '🎯 ' + str.tostring(tr.tp3Level, format.mintick))
+                f_dtf_update_line(vis.tp3Line, tr.startBarIndex, tr.tp3Level)
+            else
+                label.set_xy(vis.tp3Label, na, na)
+                f_dtf_update_line(vis.tp3Line, tr.startBarIndex, na)
+
+            if tr.tp4Triggered
+                label.set_xy(vis.tp4Label, lblX, tr.tp4Level)
+                label.set_text(vis.tp4Label, '✅ ' + str.tostring(tr.tp4Level, format.mintick))
+                f_dtf_update_line(vis.tp4Line, tr.startBarIndex, na)
+            else if tr.tp3Triggered
+                label.set_xy(vis.tp4Label, lblX, tr.tp4Level)
+                label.set_text(vis.tp4Label, '🎯 ' + str.tostring(tr.tp4Level, format.mintick))
+                f_dtf_update_line(vis.tp4Line, tr.startBarIndex, tr.tp4Level)
+            else
+                label.set_xy(vis.tp4Label, na, na)
+                f_dtf_update_line(vis.tp4Line, tr.startBarIndex, na)
+
+f_dtf_send_open(DtfTrade tr) =>
+    if enable_alert
+        string timeUTCStr   = str.format_time(tr.entryTime, 'yyyy-MM-dd HH:mm:ss', 'UTC')
+        string tradeIdStr   = syminfo.ticker + '_' + str.tostring(tr.originalEntryTime) + '_' + str.replace_all(tr.tradeDirection, ' ', '_') + '_1D'
+        string sigStatus    = tr.hasHitEntry ? 'OPEN' : 'ACTIVE LIMIT'
+        string alertPayload = '{' +
+             '"trigger":"TradeOpen",' +
+             '"secret":"' + webhook_secret + '",' +
+             '"symbol":"' + syminfo.ticker + '",' +
+             '"type":"' + tr.tradeDirection + '",' +
+             '"signal":"' + tr.sigName + '",' +
+             '"strategy":"' + tr.sigName + '",' +
+             '"status":"' + sigStatus + '",' +
+             '"timeframe":"1D",' +
+             '"interval":"1D",' +
+             '"price":"' + str.tostring(tr.entryLevel, format.mintick) + '",' +
+             '"entryPrice":"' + str.tostring(tr.entryLevel, format.mintick) + '",' +
+             '"slLevel":"' + str.tostring(tr.slLevel, format.mintick) + '",' +
+             '"tpLevel":"' + str.tostring(tr.tp1Level, format.mintick) + '",' +
+             '"tp2":"' + str.tostring(tr.tp2Level, format.mintick) + '",' +
+             '"tp3":"' + str.tostring(tr.tp3Level, format.mintick) + '",' +
+             '"tp4":"' + str.tostring(tr.tp4Level, format.mintick) + '",' +
+             '"wp":"' + str.tostring(wP, format.mintick) + '",' +
+             '"wtc":"' + str.tostring(wTopCPR, format.mintick) + '",' +
+             '"wbc":"' + str.tostring(wBotCPR, format.mintick) + '",' +
+             '"wvah":"' + str.tostring(wVAH, format.mintick) + '",' +
+             '"wval":"' + str.tostring(wVAL, format.mintick) + '",' +
+             '"entryTime":"' + str.tostring(tr.entryTime) + '",' +
+             '"entryDate":"' + timeUTCStr + '",' +
+             '"trade_id":"' + tradeIdStr + '",' +
+             '"setupId":"' + tr.setupId + '",' +
+             '"marketType":"SWING_1D"' +
+             '}'
+        alert(alertPayload, alert.freq_once_per_bar_close)
+
+f_dtf_send_tsl(DtfTrade tr) =>
+    if enable_alert
+        string timeUTCStr = str.format_time(tr.entryTime, 'yyyy-MM-dd HH:mm:ss', 'UTC')
+        string tradeIdStr = syminfo.ticker + '_' + str.tostring(tr.originalEntryTime) + '_' + str.replace_all(tr.tradeDirection, ' ', '_') + '_1D'
+        string tslPayload = '{' +
+             '"trigger":"TrailingSLUpdate",' +
+             '"secret":"' + webhook_secret + '",' +
+             '"symbol":"' + syminfo.ticker + '",' +
+             '"type":"' + tr.tradeDirection + '",' +
+             '"status":"Trailing Stop",' +
+             '"timeframe":"1D",' +
+             '"interval":"1D",' +
+             '"entryPrice":"' + str.tostring(tr.entryLevel, format.mintick) + '",' +
+             '"slLevel":"' + str.tostring(tr.slLevel, format.mintick) + '",' +
+             '"tpLevel":"' + str.tostring(tr.tp1Level, format.mintick) + '",' +
+             '"entryTime":"' + str.tostring(tr.entryTime) + '",' +
+             '"entryDate":"' + timeUTCStr + '",' +
+             '"trade_id":"' + tradeIdStr + '",' +
+             '"marketType":"SWING_1D"' +
+             '}'
+        alert(tslPayload, alert.freq_once_per_bar_close)
+
+f_dtf_send_close(DtfTrade tr) =>
+    if enable_alert
+        string entryDateStr = str.format_time(tr.entryTime, 'yyyy-MM-dd HH:mm:ss', 'UTC')
+        string closeDateStr = str.format_time(time, 'yyyy-MM-dd HH:mm:ss', 'UTC')
+        string tradeIdStr   = syminfo.ticker + '_' + str.tostring(tr.originalEntryTime) + '_' + str.replace_all(tr.tradeDirection, ' ', '_') + '_1D'
+        float safeClose     = not na(tr.closeLevel) and tr.closeLevel > 0 ? tr.closeLevel : close
+        float exactPct      = tr.entryLevel > 0 ? (tr.isLong ? ((safeClose - tr.entryLevel) / tr.entryLevel) * 100.0 : ((tr.entryLevel - safeClose) / tr.entryLevel) * 100.0) : 0.0
+        string closePayload = '{' +
+             '"trigger":"TradeClose",' +
+             '"secret":"' + webhook_secret + '",' +
+             '"symbol":"' + syminfo.ticker + '",' +
+             '"type":"' + tr.tradeDirection + '",' +
+             '"status":"' + tr.closeReason + '",' +
+             '"timeframe":"1D",' +
+             '"interval":"1D",' +
+             '"entryPrice":"' + str.tostring(tr.entryLevel, format.mintick) + '",' +
+             '"closePrice":"' + str.tostring(safeClose, format.mintick) + '",' +
+             '"slLevel":"' + str.tostring(tr.slLevel, format.mintick) + '",' +
+             '"tpLevel":"' + str.tostring(tr.tp1Level, format.mintick) + '",' +
+             '"pnlPercent":"' + str.tostring(exactPct, '#.##') + '",' +
+             '"entryTime":"' + str.tostring(tr.entryTime) + '",' +
+             '"closeTime":"' + str.tostring(time) + '",' +
+             '"entryDate":"' + entryDateStr + '",' +
+             '"closeDate":"' + closeDateStr + '",' +
+             '"trade_id":"' + tradeIdStr + '",' +
+             '"marketType":"SWING_1D"' +
+             '}'
+        alert(closePayload, alert.freq_once_per_bar_close)
+
+f_dtf_evaluate_trade(DtfTrade tr) =>
+    if not tr.isClosed
+        // 1. Pending limit fill & pre-fill invalidation on bars after signal candle
+        if not tr.hasHitEntry and bar_index > tr.startBarIndex
+            bool invalidatedBeforeFill = tr.isLong ? low <= tr.slLevel : high >= tr.slLevel
+            if invalidatedBeforeFill
+                tr.isClosed    := true
+                tr.closeLevel  := tr.slLevel
+                tr.closeReason := 'Invalidated'
+            else
+                bool filled = tr.isLong ? low <= tr.entryLevel : high >= tr.entryLevel
+                if filled
+                    tr.hasHitEntry   := true
+                    tr.startBarIndex := bar_index
+
+        // 2. Active trade SL check (evaluated before TP on same bar)
+        if not tr.isClosed and tr.hasHitEntry and bar_index > tr.startBarIndex
+            bool slHit = tr.isLong ? low <= tr.slLevel : high >= tr.slLevel
+            if slHit
+                tr.slTriggered := true
+                tr.isClosed    := true
+                tr.closeLevel  := tr.slLevel
+                tr.closeReason := tr.tp3Triggered ? 'Hit TP2 Trailing' : tr.tp2Triggered ? 'Hit TP1 Trailing' : tr.tp1Triggered ? 'Hit B/E' : 'Hit Initial SL'
+
+        // 3. Active trade TP1 -> TP4 progression & trailing SL ratchets
+        if not tr.isClosed and tr.hasHitEntry
+            if not tr.tp1Triggered and (tr.isLong ? high >= tr.tp1Level : low <= tr.tp1Level)
+                tr.tp1Triggered := true
+                if tr.isLong ? tr.slLevel < tr.entryLevel : tr.slLevel > tr.entryLevel
+                    tr.slLevel := tr.entryLevel
+                    tr.trailingSLActivated := true
+            if tr.tp1Triggered and not tr.tp2Triggered and (tr.isLong ? high >= tr.tp2Level : low <= tr.tp2Level)
+                tr.tp2Triggered := true
+                if tr.isLong ? tr.slLevel < tr.tp1Level : tr.slLevel > tr.tp1Level
+                    tr.slLevel := tr.tp1Level
+                    tr.trailingSLActivated := true
+            if tr.tp2Triggered and not tr.tp3Triggered and (tr.isLong ? high >= tr.tp3Level : low <= tr.tp3Level)
+                tr.tp3Triggered := true
+                if tr.isLong ? tr.slLevel < tr.tp2Level : tr.slLevel > tr.tp2Level
+                    tr.slLevel := tr.tp2Level
+                    tr.trailingSLActivated := true
+            if tr.tp3Triggered and not tr.tp4Triggered and (tr.isLong ? high >= tr.tp4Level : low <= tr.tp4Level)
+                tr.tp4Triggered := true
+                tr.isClosed     := true
+                tr.closeLevel   := tr.tp4Level
+                tr.closeReason  := 'Completed TP4'
+
+var array<DtfTrade>   dtfTrades  = array.new<DtfTrade>()
+var array<DtfVisuals> dtfVisuals = array.new<DtfVisuals>()
+
+f_dtf_push_trade(string sigName, bool isLong, float entryP, float slP, string setupId, bool isLimit) =>
+    float eRound = math.round_to_mintick(entryP)
+    float sRound = math.round_to_mintick(slP)
+    float tp1    = math.round_to_mintick(isLong ? eRound + tp1AtrMultInput * atrValue : eRound - tp1AtrMultInput * atrValue)
+    float tp2    = math.round_to_mintick(isLong ? eRound + tp2AtrMultInput * atrValue : eRound - tp2AtrMultInput * atrValue)
+    float tp3    = math.round_to_mintick(isLong ? eRound + tp3AtrMultInput * atrValue : eRound - tp3AtrMultInput * atrValue)
+    float tp4    = math.round_to_mintick(isLong ? eRound + tp4AtrMultInput * atrValue : eRound - tp4AtrMultInput * atrValue)
+    string dirStr = (isLong ? 'LONG ' : 'SHORT ') + sigName
+
+    DtfTrade tr = DtfTrade.new(
+         sigName           = sigName,
+         tradeDirection    = dirStr,
+         setupId           = setupId,
+         isLong            = isLong,
+         isLimitOrder      = isLimit,
+         hasHitEntry       = not isLimit,
+         startBarIndex     = bar_index,
+         entryTime         = time,
+         originalEntryTime = time,
+         entryLevel        = eRound,
+         slLevel           = sRound,
+         tp1Level          = tp1,
+         tp2Level          = tp2,
+         tp3Level          = tp3,
+         tp4Level          = tp4
+     )
+    DtfVisuals vis = DtfVisuals.new()
+    f_dtf_init_visuals(tr, vis)
+    f_dtf_send_open(tr)
+    array.push(dtfTrades, tr)
+    array.push(dtfVisuals, vis)
+
+// Process active Daily TF trades first on each bar
+if array.size(dtfTrades) > 0
+    for i = array.size(dtfTrades) - 1 to 0
+        DtfTrade   tr  = array.get(dtfTrades, i)
+        DtfVisuals vis = array.get(dtfVisuals, i)
+        float prevSL   = tr.slLevel
+        f_dtf_evaluate_trade(tr)
+        if not tr.isClosed and tr.slLevel != prevSL and tr.trailingSLActivated
+            f_dtf_send_tsl(tr)
+        if not tr.isClosed
+            f_dtf_update_visuals(tr, vis)
+        else
+            f_dtf_send_close(tr)
+            f_dtf_delete_visuals(vis)
+            array.remove(dtfTrades, i)
+            array.remove(dtfVisuals, i)
+
+// Trigger new Daily TF signals & associated chart trade levels
+float avgCandleSize10 = ta.sma(high - low, 10)
+float divSlDist       = 0.5 * avgCandleSize10
+
+if DivergenceBuy
+    f_dtf_push_trade('REGULAR DIVERGENCE', true, (high + low) / 2.0, low - divSlDist, 'REGULAR_DIV', true)
+if DivergenceSell
+    f_dtf_push_trade('REGULAR DIVERGENCE', false, (high + low) / 2.0, high + divSlDist, 'REGULAR_DIV', true)
+
+if HiddenDivBuy
+    f_dtf_push_trade('HIDDEN DIVERGENCE', true, (high + low) / 2.0, low - divSlDist, 'HIDDEN_DIV', true)
+if HiddenDivSell
+    f_dtf_push_trade('HIDDEN DIVERGENCE', false, (high + low) / 2.0, high + divSlDist, 'HIDDEN_DIV', true)
+
+if LightningBuy
+    f_dtf_push_trade('LIGHTNING', true, close, low - 0.50 * atrValue, 'LIGHTNING', false)
+if LightningSell
+    f_dtf_push_trade('LIGHTNING', false, close, high + 0.50 * atrValue, 'LIGHTNING', false)
+
+if ExtremeReversalBuy
+    f_dtf_push_trade('EXTREME REVERSAL', true, close, low - 0.50 * atrValue, 'EXTREME_REVERSAL', false)
+if ExtremeReversalSell
+    f_dtf_push_trade('EXTREME REVERSAL', false, close, high + 0.50 * atrValue, 'EXTREME_REVERSAL', false)
+
+if JustMissileBuy
+    f_dtf_push_trade('MISSILE', true, close, low - 0.50 * atrValue, 'MISSILE', false)
+if JustMissileSell
+    f_dtf_push_trade('MISSILE', false, close, high + 0.50 * atrValue, 'MISSILE', false)
+
+if JustScalpBuy
+    f_dtf_push_trade('SCALP', true, close, low - 0.50 * atrValue, 'SCALP', false)
+if JustScalpSell
+    f_dtf_push_trade('SCALP', false, close, high + 0.50 * atrValue, 'SCALP', false)
