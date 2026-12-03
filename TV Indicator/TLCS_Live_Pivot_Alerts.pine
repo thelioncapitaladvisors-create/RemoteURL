@@ -3100,7 +3100,7 @@ sendAlert(Settings settings, TradeLogic trade, string z1_zone, string dX, string
     string tradeStatusStr = not trade.hasHitEntry ? "ACTIVE LIMIT" : "OPEN"
 
     // AST OPTIMIZATION: Concatenate outer braces to avoid Pine Script str.format escape bugs!
-    string _ePay = '{"timeframe":"' + timeframe.period + '",' + str.format(
+    string _ePay = '{"timeframe":"' + timeframe.period + '","tp2":"' + str.tostring(trade.tp2Level, format.mintick) + '","tp3":"' + str.tostring(trade.tp3Level, format.mintick) + '","tp4":"' + str.tostring(trade.tp4Level, format.mintick) + '",' + str.format(
          '"trigger":"TradeOpen","secret":"{0}","symbol":"{1}","type":"{2}","status":"{3}","entryPrice":"{4}","slLevel":"{5}","tpLevel":"{6}","zone":"{7}","opening_bias":"{8}","day_type":"{9}","dayType":"{8}","marketType":"{9}","tradeMessage":"{10}","entryTime":"{11}","entryDate":"{12}","trade_id":"{13}","is_confluence":{14},"confluence_type":"{15}","fire_zone":"{16}","is_ncpr":{17},"is_inside_cpr":{18},"dtc":"{19}","dbc":"{20}","prev_range":"{21}","cpr_width":"{22}","is_nva":{23},"is_rejection":{24},"is_continuation":{25},"c1":"{26}","vah":"{27}","val":"{28}","va_width":"{29}"',
          webhook_secret, syminfo.ticker, trade.tradeDirection, tradeStatusStr, 
          str.tostring(trade.entryLevel, format.mintick), str.tostring(trade.slLevel, format.mintick), str.tostring(trade.tp1Level, format.mintick), 
@@ -3127,7 +3127,7 @@ sendTrailingSLAlert(Settings settings, TradeLogic trade, string z1_zone, string 
     string valStr       = str.tostring(VAL, format.mintick)
     string vaWidthStr   = str.tostring(vaWidth, format.mintick)
 
-    string _tPay = '{"timeframe":"' + timeframe.period + '",' + str.format(
+    string _tPay = '{"timeframe":"' + timeframe.period + '","tp2":"' + str.tostring(trade.tp2Level, format.mintick) + '","tp3":"' + str.tostring(trade.tp3Level, format.mintick) + '","tp4":"' + str.tostring(trade.tp4Level, format.mintick) + '",' + str.format(
          '"trigger":"TrailingSLUpdate","secret":"{0}","symbol":"{1}","type":"{2}","status":"{3}","entryPrice":"{4}","slLevel":"{5}","tpLevel":"{6}","zone":"{7}","opening_bias":"{8}","day_type":"{9}","dayType":"{8}","marketType":"{9}","tradeMessage":"{10}","entryTime":"{11}","entryDate":"{12}","trade_id":"{13}","is_ncpr":{14},"is_inside_cpr":{15},"dtc":"{16}","dbc":"{17}","prev_range":"{18}","cpr_width":"{19}","is_nva":{20},"is_rejection":{21},"is_continuation":{22},"c1":"{23}","vah":"{24}","val":"{25}","va_width":"{26}"',
          webhook_secret, syminfo.ticker, trade.tradeDirection, 'Trailing Stop', 
          str.tostring(trade.entryLevel, format.mintick), str.tostring(trade.slLevel, format.mintick), str.tostring(trade.tp1Level, format.mintick), 
