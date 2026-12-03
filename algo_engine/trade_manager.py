@@ -470,18 +470,7 @@ class TradeManager:
                         if trade.current_sl > trade.breakeven_level:
                             trade.current_sl = trade.breakeven_level
                             trade.trailing_sl_activated = True
-                if not is_div_trade:
-                    # Core Trend: Full exit at TP4 (+7.0R)
-                    trade.position_remaining = 0.0
-                    trade.is_closed = True
-                    trade.exit_price = trade.tp4
-                    trade.exit_bar_index = bar_index
-                    trade.exit_timestamp = bar.timestamp
-                    trade.exact_pct = trade.compute_exact_pct()
-                    trade.exit_level = "TP4"
-                    trade.status = TradeStatus.CLOSED_TP4
-                    return
-                else:
+                if is_div_trade:
                     trade.position_remaining = max(0.0, trade.position_remaining - 25.0)
 
         # ═══════════════════════════════════════════════════════

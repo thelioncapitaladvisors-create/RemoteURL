@@ -795,6 +795,35 @@ class TestTradeLifecycle(unittest.TestCase):
         self.assertAlmostEqual(trade.current_sl, 130.0, places=6,
                                 msg="SL must be at TP3 after TP4")
 
+    def test_core_trend_tp4_locks_sl_to_tp3_and_trails_post_tp4(self):
+        """Core Trend: TP4 locks SL to TP3 and trails max(TP3, EMA) post-TP4 until close crosses trailing SL."""
+        manager = TradeManager()
+        sig = StrategySignal(
+            name="LONG MISSILE", direction="LONG", entry_price=100.0,
+            stop_loss=95.0, tp1=110.0, tp2=120.0, tp3=130.0, tp4=140.0,
+            bar_index=0
+        )
+        trade = manager.create_trade(sig)
+
+        manager.update(trade, OHLC(100, 101, 99, 100), bar_index=1)   # Fill
+        manager.update(trade, OHLC(108, 112, 107, 111), bar_index=2)  # TP1
+        manager.update(trade, OHLC(118, 122, 117, 121), bar_index=3)  # TP2
+        manager.update(trade, OHLC(128, 132, 127, 131), bar_index=4)  # TP3
+        manager.update(trade, OHLC(138, 142, 137, 141), bar_index=5, med_ema=128.0, long_ema=125.0)  # TP4
+
+        self.assertTrue(trade.tp4_triggered)
+        self.assertFalse(trade.is_closed, "Core Trend must NOT close 100% at TP4; must enter post-TP4 trailing")
+        self.assertAlmostEqual(trade.current_sl, 130.0, places=6, msg="SL must lock to TP3 at TP4")
+
+        # Post-TP4: EMA advances beyond TP3 -> SL trails EMA, closes Hit EMA when close crosses below EMA
+        manager.update(trade, OHLC(141, 145, 139, 144), bar_index=6, med_ema=135.0, long_ema=134.0, atr_value=2.0, atr_sma20=2.5)
+        self.assertFalse(trade.is_closed)
+        self.assertAlmostEqual(trade.current_sl, 135.0, places=6)
+
+        manager.update(trade, OHLC(137, 138, 135.5, 136), bar_index=7, med_ema=137.0, long_ema=134.0, atr_value=2.0, atr_sma20=2.5)
+        self.assertTrue(trade.is_closed)
+        self.assertEqual(trade.exit_level, "EMA")
+
     def test_sl_hit_closes_trade(self):
         """Stop loss hit closes the trade."""
         manager = TradeManager()

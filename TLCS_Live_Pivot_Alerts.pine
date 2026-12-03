@@ -3266,21 +3266,19 @@ evaluateTradeProgress(Settings settings, TradeLogic trade, bool triggerTrail, fl
         if not trade.tp4Triggered and (isLong_ ? high >= tpLevel : low <= tpLevel)
             trade.tp4Triggered      := true
             justHitTP               := true
-            if not isDivTrade
-                // Core Trend full exit at TP4 (+6.0R)
-                profit += calculateProfit(settings, trade, trade.entryLevel, trade.tp4Level, settings.leverage, isLong_, trade.positionRemaining)
-                trade.positionRemaining := 0.0
-                trade.isClosed          := true
-                trade.closeLevel        := trade.tp4Level
-            else
+            if isDivTrade
                 trade.positionRemaining -= settings.tp4ProfitRatio
                 profit += calculateProfit(settings, trade, trade.entryLevel, trade.tp4Level, settings.leverage, isLong_, settings.tp4ProfitRatio)
-                if settings.breakEvenEnabled
-                    trade.breakEvenAllowed := true
-                    trade.breakEvenLevel   := trade.tp3Level
-                    if isLong_ ? trade.slLevel < trade.breakEvenLevel : trade.slLevel > trade.breakEvenLevel
-                        trade.slLevel := trade.breakEvenLevel
-                        trade.trailingSLActivated := true
+            else if settings.tp4ProfitRatio > 0
+                float _tp4Alloc = math.min(trade.positionRemaining, settings.tp4ProfitRatio)
+                trade.positionRemaining -= _tp4Alloc
+                profit += calculateProfit(settings, trade, trade.entryLevel, trade.tp4Level, settings.leverage, isLong_, _tp4Alloc)
+            if settings.breakEvenEnabled
+                trade.breakEvenAllowed := true
+                trade.breakEvenLevel   := trade.tp3Level
+                if isLong_ ? trade.slLevel < trade.breakEvenLevel : trade.slLevel > trade.breakEvenLevel
+                    trade.slLevel := trade.breakEvenLevel
+                    trade.trailingSLActivated := true
 
     // 4. EMA Trailing SL
     if trade.tp4Triggered and not trade.isClosed
@@ -3450,7 +3448,7 @@ updateTradeVisuals(Settings settings, TradeLogic trade, TradeVisuals visuals) =>
         if trade.hasHitEntry and trade.trailingSLActivated and not na(visuals.entryMarkerLine)
             if na(visuals.trailDots)
                 visuals.trailDots := array.new<label>()
-            float _trailY  = isHighVol ? fMedEMA : fShortEMA
+            float _trailY  = trade.tp4Triggered ? fMed_EMA : (isHighVol ? fMedEMA : fShortEMA)
             bool _isLongTr = str.contains(str.upper(trade.tradeDirection), 'LONG')
             color _dotCol  = _isLongTr ? #00E676 : #FF5252
             if not na(_trailY)
