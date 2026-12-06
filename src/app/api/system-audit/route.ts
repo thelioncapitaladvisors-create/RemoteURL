@@ -54,7 +54,7 @@ const MARKETS: Record<string, string[]> = {
   nifty: ['ADANIENT', 'ADANIPORTS', 'APOLLOHOSP', 'ASIANPAINT', 'AXISBANK', 'BAJAJ-AUTO', 'BAJAJFINSV', 'BAJFINANCE', 'BHARTIARTL', 'BPCL', 'BRITANNIA', 'CIPLA', 'COALINDIA', 'DIVISLAB', 'DRREDDY', 'EICHERMOT', 'GRASIM', 'HCLTECH', 'HDFCBANK', 'HDFCLIFE', 'HEROMOTOCO', 'HINDALCO', 'HINDUNILVR', 'ICICIBANK', 'INDUSINDBK', 'INFY', 'ITC', 'JSWSTEEL', 'KOTAKBANK', 'LT', 'LTIMINDTREE', 'M&M', 'MARUTI', 'NESTLEIND', 'NTPC', 'ONGC', 'POWERGRID', 'RELIANCE', 'SBILIFE', 'SBIN', 'SHRIRAMFIN', 'SUNPHARMA', 'TATACONSUM', 'TATAMOTORS', 'TATASTEEL', 'TCS', 'TECHM', 'TITAN', 'ULTRACEMCO', 'WIPRO', 'NIFTY', 'BANKNIFTY'],
   mcx: ['ALUMINIUM', 'ALUMINIUMM', 'COPPER', 'COTTON', 'CRUDEOIL', 'CRUDEOILM', 'GOLD', 'GOLDM', 'GOLDPETAL', 'LEAD', 'LEADMINI', 'MENTHAOIL', 'NATURALGAS', 'NATURALGASM', 'NICKEL', 'NICKELMINI', 'SILVER', 'SILVERM', 'SILVERMIC', 'ZINC', 'ZINCMINI'],
   nymex: ['CL', 'GC', 'HG', 'HO', 'NG', 'PA', 'PL', 'RB', 'SI'],
-  crypto: ['ADAUSDT', 'APTUSDT', 'ARBUSDT', 'ATOMUSDT', 'AVAXUSDT', 'BCHUSDT', 'BNBUSDT', 'BTCUSDT', 'DOGEUSDT', 'DOTUSDT', 'ETHUSDT', 'FILUSDT', 'ICPUSDT', 'LINKUSDT', 'LTCUSDT', 'NEARUSDT', 'POLUSDT', 'SHIBUSDT', 'SOLUSDT', 'STXUSDT', 'TONUSDT', 'TRXUSDT', 'UNIUSDT', 'XLMUSDT', 'XRPUSDT'],
+  crypto: ['ADAUSD', 'ADAUSDT', 'APTUSD', 'APTUSDT', 'ARBUSD', 'ARBUSDT', 'ATOMUSD', 'ATOMUSDT', 'AVAXUSD', 'AVAXUSDT', 'BCHUSD', 'BCHUSDT', 'BNBUSD', 'BNBUSDT', 'BTCUSD', 'BTCUSDT', 'DOGEUSD', 'DOGEUSDT', 'DOTUSD', 'DOTUSDT', 'ETHUSD', 'ETHUSDT', 'FILUSD', 'FILUSDT', 'ICPUSD', 'ICPUSDT', 'LINKUSD', 'LINKUSDT', 'LTCUSD', 'LTCUSDT', 'MATICUSD', 'MATICUSDT', 'NEARUSD', 'NEARUSDT', 'POLUSD', 'POLUSDT', 'SHIBUSD', 'SHIBUSDT', 'SOLUSD', 'SOLUSDT', 'STXUSD', 'STXUSDT', 'SUIUSD', 'SUIUSDT', 'TONUSD', 'TONUSDT', 'TRXUSD', 'TRXUSDT', 'UNIUSD', 'UNIUSDT', 'XLMUSD', 'XLMUSDT', 'XRPUSD', 'XRPUSDT'],
   forex: ['AUDCAD', 'AUDINR', 'AUDJPY', 'AUDNZD', 'AUDUSD', 'CADJPY', 'EURAUD', 'EURCAD', 'EURCHF', 'EURGBP', 'EURINR', 'EURJPY', 'EURUSD', 'GBPAUD', 'GBPCAD', 'GBPCHF', 'GBPINR', 'GBPJPY', 'GBPUSD', 'JPYINR', 'NZDUSD', 'USDCAD', 'USDCHF', 'USDINR', 'USDJPY'],
   world: ['AU200', 'DE40', 'EU50', 'FR40', 'HK50', 'JP225', 'NAS100', 'SPX500', 'UK100', 'US2000', 'US30', 'UKX', 'NI225']
 };
@@ -64,12 +64,14 @@ function cleanSymbol(sym: string): string {
   return sym.toUpperCase().split(':').pop()!.replace(/1!$/, '').replace(/!$/, '').trim();
 }
 
-function getMarket(sym: string): string {
+function getMarket(sym: string, exchange?: string | null): string {
   const clean = cleanSymbol(sym);
   for (const [mkt, symbols] of Object.entries(MARKETS)) {
     if (symbols.map(s => s.toUpperCase()).includes(clean)) return mkt;
   }
-  if (clean.endsWith('USDT') || clean.endsWith('BTC')) return 'crypto';
+  if (clean.endsWith('USDT') || clean.endsWith('USDC') || clean.endsWith('BUSD') || clean.endsWith('BTC') || clean.endsWith('ETH')) return 'crypto';
+  const ex = (exchange || '').toUpperCase();
+  if (['CRYPTO', 'BINANCE', 'COINBASE', 'BYBIT', 'KRAKEN', 'BITSTAMP', 'OKX'].includes(ex)) return 'crypto';
   return 'other';
 }
 
@@ -391,7 +393,7 @@ async function runSweepStale() {
   const istNow = new Date(Date.now() + (5.5 * 3600 * 1000));
   const isWeekend = istNow.getUTCDay() === 0 || istNow.getUTCDay() === 6;
 
-  const istHours = istNow.getUTCHours() + 5.5; // IST decimal hours
+  const istHours = istNow.getUTCHours() + (istNow.getUTCMinutes() / 60);
   let sweptCount = 0;
 
   for (const tableName of ['signals', 'shadow_signals']) {
@@ -405,30 +407,42 @@ async function runSweepStale() {
 
     for (const s of openSignals) {
       const sym = s.symbol || '';
-      const mkt = getMarket(sym);
+      const mkt = getMarket(sym, s.exchange);
       if (mkt === 'crypto') continue; // Crypto trades 24/7
 
       const st = (s.status || '').toUpperCase();
       const out = (s.outcome || '').toUpperCase();
+      const typ = (s.type || '').toUpperCase();
+      if (st === 'WATCHLIST' || typ === 'SCREENER SETUP' || out === 'WATCHLIST') continue;
       if (st.includes('CANCEL') || out.includes('CANCEL') || st.includes('UNKNOWN') || out.includes('UNKNOWN')) continue;
-      if (s.exit_price != null) continue;
+      if (st.includes('EXIT') || st.includes('HIT') || st.includes('CLOSED') || ['WIN', 'LOSS', 'BREAKEVEN'].includes(out)) continue;
+      if (s.exit_price != null || s.exit_at != null) continue;
+
+      let meta = s.metadata || {};
+      if (typeof meta === 'string') { try { meta = JSON.parse(meta); } catch (e) { meta = {}; } }
+      const rawTf = String(s.timeframe || meta.timeframe || meta.interval || '').toUpperCase().trim();
+      const isSwing1D = rawTf === '1D' || rawTf === 'D' || rawTf === 'DAILY' || rawTf === '1440' ||
+                        meta.is_swing === true || typ.includes('SWING') ||
+                        (s.trigger || '').toUpperCase().includes('DTF');
+      if (isSwing1D) continue;
 
       const tsStr = s.created_at || s.signal_ts;
       const ts = new Date(tsStr).getTime();
+      if (isNaN(ts)) continue;
       const hoursOld = (Date.now() - ts) / (3600 * 1000);
 
-      let isClosed = isWeekend || hoursOld > 14;
+      let isClosed = false;
       if (mkt === 'nifty' || mkt === 'stocks') {
-        if (istHours >= 15.5 || istHours < 9.25 || hoursOld > 8) isClosed = true;
+        isClosed = isWeekend || istHours >= 15.5 || istHours < 9.25 || hoursOld > 8;
       } else if (mkt === 'mcx') {
-        if (istHours >= 23.5 || istHours < 9.0 || hoursOld > 14) isClosed = true;
+        isClosed = isWeekend || istHours >= 23.5 || istHours < 9.0 || hoursOld > 14;
+      } else {
+        isClosed = hoursOld > 20;
       }
 
       if (isClosed) {
-        let meta = s.metadata || {};
-        if (typeof meta === 'string') { try { meta = JSON.parse(meta); } catch (e) { meta = {}; } }
-
-        const isLiveTrade = (st.includes('TRADE ACTIVE') || st.includes('⚡') || Boolean(meta.real_entry_time) || s.trigger === 'TradeFill');
+        const isExplicitLimit = st.includes('LIMIT');
+        const isLiveTrade = !isExplicitLimit && (st.includes('TRADE ACTIVE') || st.includes('⚡') || Boolean(meta.real_entry_time) || Boolean(meta.fill_price) || s.trigger === 'TradeFill');
         const isUnexecutedLimit = !isLiveTrade;
 
         if (isUnexecutedLimit) {
@@ -445,38 +459,8 @@ async function runSweepStale() {
             }).eq('id', s.id);
             sweptCount++;
           }
-        } else {
-          const entry = Number(s.entry || s.entry_price) || 0;
-          const exitP = Number(s.current_price || entry);
-          const isLong = !(s.type || '').toUpperCase().includes('SHORT');
-          const exactPct = entry > 0 ? (isLong ? (exitP - entry) / entry * 100 : (entry - exitP) / entry * 100) : 0;
-          const finalOut = exactPct > 0.005 ? 'WIN' : (exactPct < -0.005 ? 'LOSS' : 'BREAKEVEN');
-
-          meta.exact_pct = parseFloat(exactPct.toFixed(2));
-          meta.exit_reason = 'SESSION_SWEEP_CLOSE';
-
-          let exitIso = new Date().toISOString();
-          if (meta.closeDate || meta.close_date) {
-            try {
-              const dtStr = (meta.closeDate || meta.close_date).replace(' ', 'T');
-              exitIso = new Date(dtStr.endsWith('Z') || dtStr.includes('+') ? dtStr : dtStr + 'Z').toISOString();
-            } catch (e) {
-              exitIso = s.signal_ts || s.created_at || exitIso;
-            }
-          } else if (s.signal_ts || s.created_at) {
-            exitIso = s.signal_ts || s.created_at;
-          }
-
-          await supabaseAdmin.from(tableName).update({
-            status: finalOut === 'WIN' ? 'EOD Exit (TP1)' : (finalOut === 'LOSS' ? 'EOD Exit (SL)' : 'EOD Exit (B/E)'),
-            outcome: finalOut,
-            exit_price: exitP,
-            exit_at: exitIso,
-            metadata: meta,
-            updated_at: new Date().toISOString()
-          }).eq('id', s.id);
-          sweptCount++;
         }
+        // Do NOT fabricate fake BREAKEVEN (exit_price = entry) when no live market price exists!
       }
     }
   }

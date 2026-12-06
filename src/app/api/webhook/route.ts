@@ -16,14 +16,14 @@ function getMarketForSymbol(symbol?: string): string | null {
   const nifty = ['ADANIENT', 'ADANIPORTS', 'APOLLOHOSP', 'ASIANPAINT', 'AXISBANK', 'BAJAJ-AUTO', 'BAJAJFINSV', 'BAJFINANCE', 'BHARTIARTL', 'BPCL', 'BRITANNIA', 'CIPLA', 'COALINDIA', 'DIVISLAB', 'DRREDDY', 'EICHERMOT', 'GRASIM', 'HCLTECH', 'HDFCBANK', 'HDFCLIFE', 'HEROMOTOCO', 'HINDALCO', 'HINDUNILVR', 'ICICIBANK', 'INDUSINDBK', 'INFY', 'ITC', 'JSWSTEEL', 'KOTAKBANK', 'LT', 'LTIMINDTREE', 'M&M', 'MARUTI', 'NESTLEIND', 'NTPC', 'ONGC', 'POWERGRID', 'RELIANCE', 'SBILIFE', 'SBIN', 'SHRIRAMFIN', 'SUNPHARMA', 'TATACONSUM', 'TATAMOTORS', 'TATASTEEL', 'TCS', 'TECHM', 'TITAN', 'ULTRACEMCO', 'WIPRO'];
   const mcx = ['ALUMINIUM', 'ALUMINIUMM', 'COPPER', 'COTTON', 'CRUDEOIL', 'CRUDEOILM', 'GOLD', 'GOLDM', 'GOLDPETAL', 'LEAD', 'LEADMINI', 'MENTHAOIL', 'NATURALGAS', 'NATURALGASM', 'NICKEL', 'NICKELMINI', 'SILVER', 'SILVERM', 'SILVERMIC', 'ZINC', 'ZINCMINI'];
   const nymex = ['CL', 'GC', 'HG', 'HO', 'NG', 'PA', 'PL', 'RB', 'SI'];
-  const crypto = ['ADAUSDT', 'APTUSDT', 'ARBUSDT', 'ATOMUSDT', 'AVAXUSDT', 'BCHUSDT', 'BNBUSDT', 'BTCUSDT', 'DOGEUSDT', 'DOTUSDT', 'ETHUSDT', 'FILUSDT', 'ICPUSDT', 'LINKUSDT', 'LTCUSDT', 'NEARUSDT', 'POLUSDT', 'SHIBUSDT', 'SOLUSDT', 'STXUSDT', 'TONUSDT', 'TRXUSDT', 'UNIUSDT', 'XLMUSDT', 'XRPUSDT'];
+  const crypto = ['ADAUSD', 'ADAUSDT', 'APTUSD', 'APTUSDT', 'ARBUSD', 'ARBUSDT', 'ATOMUSD', 'ATOMUSDT', 'AVAXUSD', 'AVAXUSDT', 'BCHUSD', 'BCHUSDT', 'BNBUSD', 'BNBUSDT', 'BTCUSD', 'BTCUSDT', 'DOGEUSD', 'DOGEUSDT', 'DOTUSD', 'DOTUSDT', 'ETHUSD', 'ETHUSDT', 'FILUSD', 'FILUSDT', 'ICPUSD', 'ICPUSDT', 'LINKUSD', 'LINKUSDT', 'LTCUSD', 'LTCUSDT', 'MATICUSD', 'MATICUSDT', 'NEARUSD', 'NEARUSDT', 'POLUSD', 'POLUSDT', 'SHIBUSD', 'SHIBUSDT', 'SOLUSD', 'SOLUSDT', 'STXUSD', 'STXUSDT', 'SUIUSD', 'SUIUSDT', 'TONUSD', 'TONUSDT', 'TRXUSD', 'TRXUSDT', 'UNIUSD', 'UNIUSDT', 'XLMUSD', 'XLMUSDT', 'XRPUSD', 'XRPUSDT'];
   const forex = ['AUDCAD', 'AUDINR', 'AUDJPY', 'AUDNZD', 'AUDUSD', 'CADJPY', 'EURAUD', 'EURCAD', 'EURCHF', 'EURGBP', 'EURINR', 'EURJPY', 'EURUSD', 'GBPAUD', 'GBPCAD', 'GBPCHF', 'GBPINR', 'GBPJPY', 'GBPUSD', 'JPYINR', 'NZDUSD', 'USDCAD', 'USDCHF', 'USDINR', 'USDJPY'];
   const world = ['AU200', 'DE40', 'EU50', 'FR40', 'HK50', 'JP225', 'NAS100', 'SPX500', 'UK100', 'US2000', 'US30'];
 
   if (nifty.includes(clean) || clean.includes('GIFTNIFTY') || clean.includes('GIFT NIFTY')) return 'nifty';
   if (mcx.includes(clean)) return 'mcx';
   if (nymex.includes(clean)) return 'nymex';
-  if (crypto.includes(clean)) return 'crypto';
+  if (crypto.includes(clean) || clean.endsWith('USDT') || clean.endsWith('USDC') || clean.endsWith('BTC') || clean.endsWith('ETH')) return 'crypto';
   if (forex.includes(clean)) return 'forex';
   if (world.includes(clean)) return 'world';
 
@@ -106,11 +106,12 @@ function isMCXSymbol(symbol: string, exchange: string | null): boolean {
 }
 
 function is24x7Symbol(symbol: string, exchange: string | null): boolean {
-  const sym  = (symbol   || '').toUpperCase();
+  const sym  = (symbol   || '').toUpperCase().replace(/^.*:/, '').trim();
   const exch = (exchange || '').toUpperCase();
   if (sym.includes('GIFTNIFTY') || sym.includes('GIFT NIFTY')) return true;
-  if (sym.endsWith('USDT') || sym.endsWith('BTC') || sym.endsWith('ETH')) return true;
-  if (['BINANCE', 'COINBASE', 'CRYPTO'].includes(exch)) return true;
+  const cryptoUsdList = ['BTCUSD','ETHUSD','SOLUSD','XRPUSD','ADAUSD','BNBUSD','DOGEUSD','LTCUSD','BCHUSD','LINKUSD','MATICUSD','POLUSD','AVAXUSD','DOTUSD','TRXUSD','ATOMUSD','TONUSD','NEARUSD','APTUSD','ARBUSD','SUIUSD','UNIUSD','XLMUSD','FILUSD','ICPUSD','SHIBUSD'];
+  if (cryptoUsdList.includes(sym) || sym.endsWith('USDT') || sym.endsWith('USDC') || sym.endsWith('BTC') || sym.endsWith('ETH')) return true;
+  if (['BINANCE', 'COINBASE', 'CRYPTO', 'BYBIT', 'KRAKEN', 'BITSTAMP', 'OKX'].includes(exch)) return true;
   if (['FX_IDC', 'FX', 'OANDA', 'FXCM'].includes(exch)) return true;
   if (sym.length === 6 && /^[A-Z]{6}$/.test(sym)) return true; // forex pairs
   const worldIdx = ['UKX','HSI','NI225','DAX','CAC40','SX5E','DJI','SPX','NDX','RUT','XJO'];
@@ -258,7 +259,8 @@ function resolveSymbolAndExchange(rawSymbol: string, providedExchange?: string):
 
   // 2. Infer exchange from symbol name when still unknown
   if (!exchange) {
-    const cryptoList = ['BTCUSDT','ETHUSDT','BNBUSDT','SOLUSDT','XRPUSDT','DOGEUSDT','ADAUSDT',
+    const cryptoList = ['BTCUSD','ETHUSD','SOLUSD','XRPUSD','ADAUSD','BNBUSD','DOGEUSD','LTCUSD','BCHUSD','LINKUSD','MATICUSD','POLUSD','AVAXUSD','DOTUSD','TRXUSD','ATOMUSD','TONUSD','NEARUSD','APTUSD','ARBUSD','SUIUSD','UNIUSD','XLMUSD','FILUSD','ICPUSD','SHIBUSD',
+      'BTCUSDT','ETHUSDT','BNBUSDT','SOLUSDT','XRPUSDT','DOGEUSDT','ADAUSDT',
       'AVAXUSDT','TRXUSDT','TONUSDT','SHIBUSDT','DOTUSDT','LINKUSDT','MATICUSDT','POLUSDT',
       'LTCUSDT','BCHUSDT','NEARUSDT','UNIUSDT','APTUSDT','XLMUSDT','ATOMUSDT','ICPUSDT',
       'STXUSDT','FILUSDT','ARBUSDT'];
@@ -273,8 +275,8 @@ function resolveSymbolAndExchange(rawSymbol: string, providedExchange?: string):
     const nse50     = ['RELIANCE','TCS','HDFCBANK','INFY','ICICIBANK','HINDUNILVR','ITC','SBIN',
       'BHARTIARTL','KOTAKBANK','LT','AXISBANK','HCLTECH','ASIANPAINT','MARUTI','GRASIM','CIPLA','DRREDDY','EICHERMOT','HEROMOTOCO','HINDALCO','INDUSINDBK','JSWSTEEL','M&M','NTPC','ONGC','POWERGRID','SUNPHARMA','TATACONSUM','TATAMOTORS','TATASTEEL','TECHM','TITAN','ULTRACEMCO','WIPRO'];
 
-    if (cryptoList.includes(sym) || sym.endsWith('USDT') || sym.endsWith('BTC') || sym.endsWith('ETH')) {
-      exchange = 'BINANCE';
+    if (cryptoList.includes(sym) || sym.endsWith('USDT') || sym.endsWith('USDC') || sym.endsWith('BTC') || sym.endsWith('ETH')) {
+      exchange = sym.endsWith('USD') ? 'CRYPTO' : 'BINANCE';
     } else if (forexList.includes(sym) || (sym.length === 6 && /^[A-Z]{6}$/.test(sym) && !nse50.includes(sym))) {
       exchange = 'FX_IDC';
     } else if (nymexList.includes(sym)) {
@@ -1016,79 +1018,57 @@ export async function POST(req: Request) {
       
       let computedEntry: number | null = null;
       let profitAmount: number | null = null;
+      const openStatusesClose = ['Active', 'OPEN', 'Open', 'ACTIVE LIMIT', 'Active Limit'];
       try {
-        // 0. Exact Identity Anchor via trade_id (100% deterministic 1:1 match)
+        // 0. Exact Identity Anchor via trade_id across ALL statuses first
         if (payload.trade_id) {
-          const { data: tData } = await supabaseAdmin
+          const { data: existingById } = await supabaseAdmin
             .from('signals')
             .select('*')
             .eq('metadata->>trade_id', payload.trade_id)
-            .in('status', ['Active', 'OPEN', 'Open', 'ACTIVE LIMIT'])
             .order('created_at', { ascending: false })
             .limit(1)
             .maybeSingle();
-          if (tData) {
-            activeSignal = tData;
+          if (existingById) {
+            if (!openStatusesClose.includes(existingById.status)) {
+              return NextResponse.json({ success: true, mode: 'TradeClose', message: 'Trade already closed', updatedCount: 0 }, { headers: CORS });
+            }
+            activeSignal = existingById;
           }
         }
 
         if (!activeSignal) {
-          let activeQuery = supabaseAdmin
-            .from('signals')
-            .select('*')
-            .eq('symbol', symbol)
-            .in('status', ['Active', 'OPEN', 'Open', 'ACTIVE LIMIT']);
-
-          // 1. Entry Price matching (Exact or 0.1% tolerance binder)
           const rawEntry = payload.entryPrice || payload.entry || payload.entry_price;
-          if (rawEntry != null) {
-            const entryNum = Number(rawEntry);
-            if (!isNaN(entryNum) && entryNum > 0) {
-              const minEntry = entryNum * 0.999;
-              const maxEntry = entryNum * 1.001;
-              activeQuery = activeQuery.gte('entry', minEntry).lte('entry', maxEntry);
-            }
-          }
-
-          // 2. Entry Timestamp matching (Supports ms 13-digit, sec 10-digit Unix timestamps, and ISO/formatted date strings)
-          const rawTs = payload.entryTime || payload.entry_time || payload.entry_signal_ts || payload.entryDate;
-          if (rawTs) {
-              let parsedEntryTs = null;
-              const tsNum = Number(rawTs);
-              if (!isNaN(tsNum) && tsNum > 0) {
-                  const ms = tsNum > 1e12 ? tsNum : (tsNum > 1e9 ? tsNum * 1000 : tsNum);
-                  parsedEntryTs = new Date(ms).toISOString();
-              } else if (typeof rawTs === 'string') {
-                  const d = new Date(rawTs.includes('T') || rawTs.includes('Z') ? rawTs : rawTs.replace(' ', 'T') + 'Z');
-                  if (!isNaN(d.getTime())) parsedEntryTs = d.toISOString();
-              }
-              if (parsedEntryTs) {
-                  const entryMs = new Date(parsedEntryTs).getTime();
-                  const tsStart = new Date(entryMs - 60000).toISOString();
-                  const tsEnd   = new Date(entryMs + 60000).toISOString();
-                  activeQuery = activeQuery.gte('signal_ts', tsStart).lte('signal_ts', tsEnd);
-              }
-          }
-
-          const { data, error: fetchErr } = await activeQuery
-            .order('created_at', { ascending: false })
-            .limit(1)
-            .maybeSingle();
-
-          if (!fetchErr && data) {
-            activeSignal = data;
-          } else {
-            // Fallback: Get the oldest open signal for this symbol to resolve trades in FIFO order
-            const { data: fallbackData } = await supabaseAdmin
+          const entryNum = rawEntry != null ? Number(rawEntry) : NaN;
+          if (!isNaN(entryNum) && entryNum > 0) {
+            let activeQuery = supabaseAdmin
               .from('signals')
               .select('*')
               .eq('symbol', symbol)
-              .in('status', ['Active', 'OPEN', 'Open'])
-              .order('created_at', { ascending: true })
+              .in('status', openStatusesClose)
+              .gte('entry', entryNum * 0.998)
+              .lte('entry', entryNum * 1.002);
+
+            const actionU = (payload.action || payload.type || '').toUpperCase();
+            const isLongDir = actionU.includes('LONG') || actionU.includes('BUY');
+            const isShortDir = actionU.includes('SHORT') || actionU.includes('SELL');
+            if (isLongDir || isShortDir) {
+              activeQuery = activeQuery.ilike('type', `${isLongDir ? 'LONG' : 'SHORT'}%`);
+            }
+
+            const { data, error: fetchErr } = await activeQuery
+              .order('created_at', { ascending: false })
               .limit(1)
               .maybeSingle();
-            if (fallbackData) activeSignal = fallbackData;
+
+            if (!fetchErr && data) {
+              activeSignal = data;
+            }
           }
+        }
+
+        if (!activeSignal) {
+          return NextResponse.json({ success: true, mode: 'TradeClose', message: 'Skipped: No matching active trade found', updatedCount: 0 }, { headers: CORS });
         }
         
         // Attempt to calculate the math ourselves
@@ -1226,15 +1206,11 @@ export async function POST(req: Request) {
         };
         if (closeTrailSL) closeUpdateData.trail_sl = closeTrailSL;
 
-        let updateQuery = supabase.from('signals').update(closeUpdateData);
-
-        if (activeSignal && activeSignal.id) {
-          updateQuery = updateQuery.eq('id', activeSignal.id);
-        } else {
-          updateQuery = updateQuery.eq('symbol', symbol).in('status', ['Active', 'OPEN', 'Open']);
-        }
-        
-        const { data: updatedData, error: closeErr } = await updateQuery.select();
+        const { data: updatedData, error: closeErr } = await supabaseAdmin
+          .from('signals')
+          .update(closeUpdateData)
+          .eq('id', activeSignal.id)
+          .select();
 
       if (closeErr) {
         console.error('[SIEM][DATABASE_ERROR] TradeClose failed:', closeErr);
@@ -1264,38 +1240,59 @@ export async function POST(req: Request) {
       const { symbol } = resolveSymbolAndExchange(payload.symbol || payload.ticker || 'UNKNOWN', payload.exchange);
       const trailLevel = payload.slLevel || payload.stop || payload.trail_sl || payload.trailing_stop || payload.sl || null;
       const trailMsg = payload.tradeMessage || payload.analysis || (trailLevel ? `Trailing SL moved to ${trailLevel}` : null);
+      const openStatusesTsl = ['Active', 'OPEN', 'Open', 'ACTIVE LIMIT', 'Active Limit'];
+
+      let targetTslSignal: any = null;
+      if (payload.trade_id) {
+        const { data: existingById } = await supabaseAdmin
+          .from('signals')
+          .select('*')
+          .eq('metadata->>trade_id', payload.trade_id)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (existingById) {
+          if (!openStatusesTsl.includes(existingById.status)) {
+            return NextResponse.json({ success: true, mode: 'TrailingSLUpdate', message: 'Trade already closed' }, { headers: CORS });
+          }
+          targetTslSignal = existingById;
+        }
+      }
+
+      if (!targetTslSignal) {
+        const rawEntry = payload.entryPrice || payload.entry || payload.entry_price;
+        const entryNum = rawEntry != null ? Number(rawEntry) : NaN;
+        if (!isNaN(entryNum) && entryNum > 0) {
+          let lookupQuery = supabaseAdmin
+            .from('signals')
+            .select('*')
+            .eq('symbol', symbol)
+            .in('status', ['Active', 'OPEN', 'Open'])
+            .gte('entry', entryNum * 0.998)
+            .lte('entry', entryNum * 1.002);
+          const actionU = (payload.action || payload.type || '').toUpperCase();
+          if (actionU.includes('LONG') || actionU.includes('BUY')) lookupQuery = lookupQuery.ilike('type', 'LONG%');
+          else if (actionU.includes('SHORT') || actionU.includes('SELL')) lookupQuery = lookupQuery.ilike('type', 'SHORT%');
+          const { data: matched } = await lookupQuery.order('created_at', { ascending: false }).limit(1).maybeSingle();
+          if (matched) targetTslSignal = matched;
+        }
+      }
+
+      if (!targetTslSignal) {
+        return NextResponse.json({ success: true, mode: 'TrailingSLUpdate', message: 'Skipped: No matching trade found' }, { headers: CORS });
+      }
+
       const updateData: any = {
         trail_sl: trailLevel,
+        status: 'OPEN',
         updated_at: new Date().toISOString()
       };
       if (trailMsg) updateData.message = trailMsg;
 
-      let updateQuery = supabaseAdmin
+      const { error: tslErr } = await supabaseAdmin
         .from('signals')
-        .update(updateData);
-
-      if (payload.entryTime || payload.entry_time || payload.entry_signal_ts) {
-        let parsedEntryTs = null;
-        const rawTs = payload.entryTime || payload.entry_time || payload.entry_signal_ts;
-        const tsNum = Number(rawTs);
-        if (!isNaN(tsNum) && tsNum > 1e12) {
-            parsedEntryTs = new Date(tsNum).toISOString();
-        } else if (typeof rawTs === 'string' && rawTs.includes('T')) {
-            parsedEntryTs = rawTs;
-        }
-        if (parsedEntryTs) {
-            // Use a ±5-second window to tolerate sub-second precision mismatches (TradingView
-            // sends whole-second bar timestamps; DB stores sub-millisecond precision).
-            const entryMs = new Date(parsedEntryTs).getTime();
-            const tsStart = new Date(entryMs - 5000).toISOString();
-            const tsEnd   = new Date(entryMs + 5000).toISOString();
-            updateQuery = updateQuery.gte('signal_ts', tsStart).lte('signal_ts', tsEnd);
-        }
-      }
-      
-      updateQuery = updateQuery.eq('symbol', symbol).in('status', ['Active', 'OPEN', 'Open']);
-
-      const { error: tslErr } = await updateQuery;
+        .update(updateData)
+        .eq('id', targetTslSignal.id);
       if (tslErr) {
         console.error('[SIEM][DATABASE_ERROR] TrailingSLUpdate failed:', tslErr);
         return NextResponse.json({ success: false, error: 'Database transaction failed' }, { status: 500, headers: CORS });
@@ -1305,10 +1302,70 @@ export async function POST(req: Request) {
         const tgTrailMsg = `📈 *TRAILING SL UPDATED* — *${symbol}*\n`
                          + `🛡️ *New Trailing Stop*: \`${trailLevel}\`\n`
                          + `📝 ${trailMsg || 'Trailing stop level locked.'}`;
-        sendTelegramAlert(tgTrailMsg).catch(e => console.error('[Telegram Trailing Dispatch Error]', e));
+        sendTelegramAlert(tgTrailMsg, symbol).catch(e => console.error('[Telegram Trailing Dispatch Error]', e));
       }
 
       return NextResponse.json({ success: true, mode: 'TrailingSLUpdate' }, { headers: CORS });
+    }
+
+    // Handle TradeFill alerts cleanly so ACTIVE LIMIT transitions to OPEN with real_entry_time instead of being dropped as duplicate trade_id
+    if (payload.trigger === 'TradeFill') {
+      const fillSymRaw = payload.symbol || payload.ticker || 'UNKNOWN';
+      const fillResolved = resolveSymbolAndExchange(fillSymRaw, payload.exchange);
+      const fillSym = fillResolved.symbol;
+      const fillTradeId = payload.trade_id || payload.metadata?.trade_id || null;
+      const fillPrice = Number(payload.entryPrice || payload.entry || payload.price) || null;
+      const fillType = payload.type ? String(payload.type).toUpperCase() : null;
+      const rawFillTs = Number(payload.fillTime || payload.entryTime || payload.signal_ts);
+      const fillIso = !isNaN(rawFillTs) && rawFillTs > 1e12
+        ? new Date(rawFillTs).toISOString()
+        : (!isNaN(rawFillTs) && rawFillTs > 1e9 ? new Date(rawFillTs * 1000).toISOString() : new Date().toISOString());
+
+      const { data: openCandidates } = await supabaseAdmin
+        .from('signals')
+        .select('id, symbol, type, entry, status, metadata')
+        .eq('symbol', fillSym)
+        .in('status', ['ACTIVE LIMIT', 'Active Limit', 'OPEN', 'Open', 'Active', 'TRADE ACTIVE', '⚡ TRADE ACTIVE'])
+        .order('created_at', { ascending: false })
+        .limit(20);
+
+      let matchedFillTarget: any = null;
+      if (fillTradeId && openCandidates) {
+        matchedFillTarget = openCandidates.find((r: any) => (r.metadata?.trade_id || null) === fillTradeId) || null;
+      }
+      if (!matchedFillTarget && fillPrice && openCandidates) {
+        matchedFillTarget = openCandidates.find((r: any) => {
+          const rEntry = Number(r.entry);
+          const sameEntry = rEntry > 0 && Math.abs(rEntry - fillPrice) / rEntry < 0.002;
+          const sameType = !fillType || !r.type || String(r.type).toUpperCase() === fillType;
+          return sameEntry && sameType;
+        }) || null;
+      }
+
+      if (matchedFillTarget) {
+        let exMeta: Record<string, any> = matchedFillTarget.metadata || {};
+        if (typeof exMeta === 'string') { try { exMeta = JSON.parse(exMeta); } catch { exMeta = {}; } }
+        const mergedMeta = {
+          ...exMeta,
+          real_entry_time: fillIso,
+          ...(fillPrice ? { fill_price: fillPrice } : {}),
+          ...(fillTradeId && !exMeta.trade_id ? { trade_id: fillTradeId } : {}),
+        };
+        const { error: fillErr } = await supabaseAdmin
+          .from('signals')
+          .update({
+            status: 'OPEN',
+            trigger: 'TradeFill',
+            updated_at: fillIso,
+            metadata: mergedMeta,
+          })
+          .eq('id', matchedFillTarget.id);
+        if (fillErr) {
+          console.error('[SIEM][DATABASE_ERROR] TradeFill update failed:', fillErr);
+        } else {
+          return NextResponse.json({ success: true, mode: 'TradeFill', id: matchedFillTarget.id }, { headers: CORS });
+        }
+      }
     }
 
     // SECURITY & ROBUSTNESS: Construct a pristine metadata object
@@ -1498,6 +1555,12 @@ export async function POST(req: Request) {
       }, { headers: CORS });
     }
 
+    if (payload.trigger === 'TradeFill' && !finalMetadata.real_entry_time) {
+      const rawFillTs = Number(payload.fillTime || payload.entryTime || payload.signal_ts);
+      finalMetadata.real_entry_time = !isNaN(rawFillTs) && rawFillTs > 1e12
+        ? new Date(rawFillTs).toISOString()
+        : (!isNaN(rawFillTs) && rawFillTs > 1e9 ? new Date(rawFillTs * 1000).toISOString() : new Date().toISOString());
+    }
     if (isExplicitFireAlert && !finalMetadata.fire_zone) {
       finalMetadata.fire_zone = 'FIREZONE';
       finalMetadata.fire_alert = true;
@@ -1611,11 +1674,23 @@ export async function POST(req: Request) {
     // Prevents duplicate entries from: TradingView webhook retries, bar replay re-fire,
     // or opening concurrent positions for the same symbol before the prior trade exits.
     {
+      const mergeNonDestructiveMeta = (existingMetaRaw: any, incomingMeta: Record<string, any>) => {
+        let ex = existingMetaRaw || {};
+        if (typeof ex === 'string') { try { ex = JSON.parse(ex); } catch { ex = {}; } }
+        const merged = { ...incomingMeta, ...ex };
+        if (incomingMeta.is_confluence === true) merged.is_confluence = true;
+        if (incomingMeta.confluence_type && !ex.confluence_type) merged.confluence_type = incomingMeta.confluence_type;
+        if (incomingMeta.fire_alert === true) merged.fire_alert = true;
+        if (incomingMeta.fire_zone && !ex.fire_zone) merged.fire_zone = incomingMeta.fire_zone;
+        if (incomingMeta.trade_id && !ex.trade_id) merged.trade_id = incomingMeta.trade_id;
+        return merged;
+      };
+
       const tradeId = resolvedTradeId || (finalMetadata && finalMetadata.trade_id) || bodyPayload?.trade_id;
       if (tradeId) {
         const { data: existingTrade } = await supabase
           .from('signals')
-          .select('id, status')
+          .select('id, status, metadata')
           .eq('symbol', newSignal.symbol)
           .eq('metadata->>trade_id', tradeId)
           .limit(1)
@@ -1623,10 +1698,10 @@ export async function POST(req: Request) {
 
         if (existingTrade) {
           console.warn(`[Webhook Route] DEDUP: Trade with trade_id ${tradeId} already exists (id: ${existingTrade.id}, status: ${existingTrade.status}). Skipping.`);
-          if (Object.keys(finalMetadata).length > 0 && ['Active', 'OPEN', 'Open', 'ACTIVE LIMIT'].includes(existingTrade.status)) {
+          if (Object.keys(finalMetadata).length > 0 && ['Active', 'OPEN', 'Open', 'ACTIVE LIMIT', 'Active Limit'].includes(existingTrade.status)) {
             await supabase
               .from('signals')
-              .update({ metadata: finalMetadata })
+              .update({ metadata: mergeNonDestructiveMeta(existingTrade.metadata, finalMetadata) })
               .eq('id', existingTrade.id);
           }
           return NextResponse.json({ 
@@ -1637,21 +1712,31 @@ export async function POST(req: Request) {
         }
       }
 
-      const { data: existingActiveSig } = await supabase
+      const { data: activeRows } = await supabase
         .from('signals')
-        .select('id, symbol, created_at, status')
+        .select('id, symbol, type, entry, created_at, status, metadata')
         .eq('symbol', newSignal.symbol)
-        .in('status', ['Active', 'OPEN', 'Open', 'ACTIVE LIMIT'])
+        .in('status', ['Active', 'OPEN', 'Open', 'ACTIVE LIMIT', 'Active Limit'])
         .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
+        .limit(15);
+
+      const incomingTypeU = (newSignal.type || '').toUpperCase();
+      const incomingEntryNum = Number(newSignal.entry || 0);
+      const existingActiveSig = (activeRows || []).find(row => {
+        if ((row?.type || '').toUpperCase() !== incomingTypeU) return false;
+        const rowEntryNum = Number(row?.entry || 0);
+        if (incomingEntryNum > 0 && rowEntryNum > 0) {
+          return Math.abs(rowEntryNum - incomingEntryNum) / rowEntryNum <= 0.001;
+        }
+        return true;
+      }) || null;
 
       if (existingActiveSig) {
-        console.log(`[Webhook Route] CONCURRENCY: Active trade already open for ${newSignal.symbol} (id: ${existingActiveSig.id}, status: ${existingActiveSig.status}). Skipping concurrent open signal.`);
+        console.log(`[Webhook Route] CONCURRENCY: Same setup already open for ${newSignal.symbol} (id: ${existingActiveSig.id}, status: ${existingActiveSig.status}). Merging safely.`);
         if (Object.keys(finalMetadata).length > 0) {
           await supabase
             .from('signals')
-            .update({ metadata: finalMetadata })
+            .update({ metadata: mergeNonDestructiveMeta(existingActiveSig.metadata, finalMetadata) })
             .eq('id', existingActiveSig.id);
         }
         return NextResponse.json({ 
